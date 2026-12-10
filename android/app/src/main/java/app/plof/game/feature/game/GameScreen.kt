@@ -51,6 +51,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.plof.game.R
+import app.plof.game.core.audio.LocalSounds
+import app.plof.game.core.audio.Music
+import app.plof.game.core.audio.Sfx
+import app.plof.game.core.audio.Sounds
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import app.plof.game.core.game.Board
 import app.plof.game.core.ui.FeltBackground
 import app.plof.game.core.ui.Haptics
@@ -80,6 +87,7 @@ fun GameScreen(vm: GameViewModel, onExit: () -> Unit) {
     var livePath by remember { mutableStateOf(emptyList<Int>()) }
 
     BackHandler(onBack = onExit)
+    GameAudio(ui, LocalSounds.current)
 
     FeltBackground {
         if (ui.phase == Phase.Done && ui.result != null) {
@@ -125,6 +133,65 @@ fun GameScreen(vm: GameViewModel, onExit: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Musica e avvisi del tempo. Gli avvisi sono discreti: due tic di legno quando la tessera sta
+ * per cadere da sola, un battito morbido a ogni secondo negli ultimi 10 (la musica si abbassa).
+ */
+@Composable
+private fun GameAudio(ui: GameUi, sounds: Sounds) {
+    DisposableEffect(Unit) { onDispose { sounds.duck(1f) } }
+    val done = ui.phase == Phase.Done
+    LaunchedEffect(done) { sounds.music(if (done) Music.Menu else Music.Game) }
+    // tessera in scadenza
+    LaunchedEffect(ui.deadline) {
+        if (ui.phase != Phase.Building || ui.deadline <= 0) return@LaunchedEffect
+        for ((before, vol) in listOf(1000L to 0.7f, 500L to 1f)) {
+            val wait = ui.deadline - before - System.currentTimeMillis()
+            if (wait < -150) continue
+            delay(wait.coerceAtLeast(0))
+            sounds.play(Sfx.Tick, vol)
+        }
+    }
+    // posa automatica
+    var autos by remember { mutableStateOf(ui.autoCells.size) }
+    LaunchedEffect(ui.autoCells.size) {
+        if (ui.autoCells.size > autos) sounds.play(Sfx.Auto)
+        autos = ui.autoCells.size
+    }
+    // conto alla rovescia: un rintocco a ogni secondo, accordo al via
+    LaunchedEffect(ui.phase) {
+        when (ui.phase) {
+            Phase.Countdown -> {
+                if (ui.linkStart - System.currentTimeMillis() > 500) sounds.play(Sfx.Count)
+                while (true) {
+                    val left = ui.linkStart - System.currentTimeMillis()
+                    if (left <= 0) break
+                    val inSecond = left % 1000
+                    delay(if (inSecond == 0L) 1000 else inSecond)
+                    if (ui.linkStart - System.currentTimeMillis() > 200) sounds.play(Sfx.Count)
+                }
+            }
+            Phase.Linking -> sounds.play(Sfx.Go)
+            Phase.Finishing -> sounds.play(Sfx.End)
+            else -> Unit
+        }
+    }
+    // ultimi 10 secondi: battito, un po' più presente man mano
+    LaunchedEffect(ui.phase == Phase.Linking) {
+        if (ui.phase != Phase.Linking || ui.linkEnd <= 0) return@LaunchedEffect
+        for (s in 10 downTo 1) {
+            val wait = ui.linkEnd - s * 1000L - System.currentTimeMillis()
+            if (wait < -300) continue
+            delay(wait.coerceAtLeast(0))
+            if (s == 10) sounds.duck(0.45f)
+            sounds.play(Sfx.Heart, 0.55f + 0.045f * (10 - s))
+        }
+    }
+    LaunchedEffect(ui.phase) {
+        if (ui.phase != Phase.Linking) sounds.duck(1f)
     }
 }
 

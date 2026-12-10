@@ -183,6 +183,7 @@ fun PlofButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val sounds = app.plof.game.core.audio.LocalSounds.current
     val scale by animateFloatAsState(
         if (pressed) 0.95f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "press",
     )
@@ -199,7 +200,10 @@ fun PlofButton(
             }
             .clip(shape)
             .background(Brush.verticalGradient(listOf(lightenSoft(color), color)))
-            .clickable(source, indication = null, enabled = enabled, onClick = onClick)
+            .clickable(source, indication = null, enabled = enabled) {
+                sounds.play(app.plof.game.core.audio.Sfx.Tap)
+                onClick()
+            }
             .heightIn(min = 64.dp)
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 12.dp),

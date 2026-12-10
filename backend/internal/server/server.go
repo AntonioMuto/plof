@@ -94,6 +94,16 @@ func New(d Deps) (*Server, error) {
 	matchH := &match.Handlers{Service: matchSvc}
 	walletH := &wallet.Handlers{Service: walletSvc}
 
+	exports := map[game.Lang]*dict.Export{}
+	for lang, t := range d.Dicts {
+		e, err := dict.NewExport(t)
+		if err != nil {
+			return nil, fmt.Errorf("dizionario %s: %w", lang, err)
+		}
+		exports[lang] = e
+		slog.Info("dizionario scaricabile", "lang", lang, "bytes", e.Size())
+	}
+
 	ipLimit := ratelimit.New(d.Redis, DefaultIPRules()...)
 	userLimit := ratelimit.New(d.Redis, DefaultUserRules()...)
 
@@ -113,6 +123,15 @@ func New(d Deps) (*Server, error) {
 		r.Group(func(r chi.Router) {
 			r.Use(ipLimit.Middleware(ratelimit.IP))
 			authH.PublicRoutes(r)
+		})
+		// elenco delle parole per la validazione immediata sul telefono: ETag proprio, già compresso
+		r.With(tokens.Middleware).Get("/dict/{lang}", func(w http.ResponseWriter, r *http.Request) {
+			e := exports[game.Lang(chi.URLParam(r, "lang"))]
+			if e == nil {
+				httpx.JSON(w, http.StatusNotFound, httpx.ErrNotFound)
+				return
+			}
+			e.ServeHTTP(w, r)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(tokens.Middleware, userLimit.Middleware(func(r *http.Request) string { return auth.UserID(r.Context()) }), httpx.ETag)

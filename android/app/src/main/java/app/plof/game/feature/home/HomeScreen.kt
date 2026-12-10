@@ -43,7 +43,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.plof.game.BuildConfig
 import app.plof.game.R
+import app.plof.game.core.audio.LocalSounds
+import app.plof.game.core.audio.Music
+import app.plof.game.core.audio.Sfx
+import app.plof.game.core.data.DictionaryStore
 import app.plof.game.core.data.Settings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import app.plof.game.core.network.PlofApi
 import app.plof.game.core.network.UserDto
 import app.plof.game.core.ui.FeltBackground
@@ -55,12 +68,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(api: PlofApi, settings: Settings, onPractice: (lang: String) -> Unit) {
+fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, onPractice: (lang: String) -> Unit) {
     var user by remember { mutableStateOf<UserDto?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
     var lang by remember { mutableStateOf(settings.gameLang) }
     val scope = rememberCoroutineScope()
+    val sounds = LocalSounds.current
+
+    LaunchedEffect(Unit) { sounds.music(Music.Menu) }
+    // il dizionario della lingua si scarica mentre si è ancora qui: in partita il verdetto è immediato
+    LaunchedEffect(user != null, lang) { if (user != null) dictionaries.get(lang) }
 
     LaunchedEffect(attempt) {
         failed = false
@@ -72,7 +90,12 @@ fun HomeScreen(api: PlofApi, settings: Settings, onPractice: (lang: String) -> U
             Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(40.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                RoundToggle(sounds.musicOn, sounds::toggleMusic) { on -> drawNote(on) }
+                Spacer(Modifier.size(10.dp))
+                RoundToggle(sounds.soundOn, sounds::toggleSound) { on -> drawSpeaker(on) }
+            }
+            Spacer(Modifier.height(8.dp))
             DroppingTitle()
             Spacer(Modifier.height(6.dp))
             Wordmark(56.sp)
@@ -118,11 +141,17 @@ private fun DroppingTitle() {
     val letters = listOf("P", "L", "O", "F")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         letters.forEachIndexed { i, l ->
+            val sounds = LocalSounds.current
             val y = remember { Animatable(-600f) }
             val rot = remember { Animatable(if (i % 2 == 0) -14f else 12f) }
             LaunchedEffect(Unit) {
                 delay(120L * i + 150)
-                launch { y.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 380f)) }
+                launch {
+                    var landed = false
+                    y.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 380f)) {
+                        if (!landed && value >= -1f) { landed = true; sounds.play(Sfx.Drop, 0.8f, 1.1f - 0.07f * i) }
+                    }
+                }
                 rot.animateTo(if (i % 2 == 0) -4f else 4f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
             }
             Box(Modifier.graphicsLayer { translationY = y.value; rotationZ = rot.value }) {
@@ -132,15 +161,60 @@ private fun DroppingTitle() {
     }
 }
 
+/** Pulsante tondo con icona disegnata: barrata quando è spento. */
+@Composable
+private fun RoundToggle(on: Boolean, onClick: () -> Unit, icon: DrawScope.(Boolean) -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            icon(on)
+            if (!on) {
+                drawLine(Plof.Invalid, Offset(size.width * 0.08f, size.height * 0.08f), Offset(size.width * 0.92f, size.height * 0.92f), 2.6.dp.toPx(), StrokeCap.Round)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawSpeaker(on: Boolean) {
+    val w = size.width
+    val h = size.height
+    val c = if (on) Plof.Cream else Plof.Cream.copy(alpha = 0.5f)
+    val body = Path().apply {
+        moveTo(w * 0.08f, h * 0.36f); lineTo(w * 0.3f, h * 0.36f); lineTo(w * 0.55f, h * 0.12f)
+        lineTo(w * 0.55f, h * 0.88f); lineTo(w * 0.3f, h * 0.64f); lineTo(w * 0.08f, h * 0.64f); close()
+    }
+    drawPath(body, c)
+    if (on) {
+        val st = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+        drawArc(c, -50f, 100f, false, Offset(w * 0.42f, h * 0.3f), Size(w * 0.36f, h * 0.4f), style = st)
+        drawArc(c, -55f, 110f, false, Offset(w * 0.4f, h * 0.12f), Size(w * 0.56f, h * 0.76f), style = st)
+    }
+}
+
+private fun DrawScope.drawNote(on: Boolean) {
+    val w = size.width
+    val h = size.height
+    val c = if (on) Plof.Cream else Plof.Cream.copy(alpha = 0.5f)
+    val stroke = 2.2.dp.toPx()
+    drawCircle(c, w * 0.15f, Offset(w * 0.25f, h * 0.78f))
+    drawCircle(c, w * 0.15f, Offset(w * 0.75f, h * 0.68f))
+    drawLine(c, Offset(w * 0.38f, h * 0.78f), Offset(w * 0.38f, h * 0.18f), stroke)
+    drawLine(c, Offset(w * 0.88f, h * 0.68f), Offset(w * 0.88f, h * 0.08f), stroke)
+    drawLine(c, Offset(w * 0.38f, h * 0.18f), Offset(w * 0.88f, h * 0.08f), stroke * 1.8f)
+}
+
 @Composable
 private fun LangSwitch(lang: String, onChange: (String) -> Unit) {
+    val sounds = LocalSounds.current
     Row(
         Modifier.clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.25f)).padding(4.dp),
     ) {
         for ((code, label) in listOf("it" to R.string.lang_it, "en" to R.string.lang_en)) {
             val bg by animateColorAsState(if (lang == code) Plof.Gold else Color.Transparent, label = "lang")
             Box(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(bg).clickable { onChange(code) }
+                Modifier.clip(RoundedCornerShape(14.dp)).background(bg).clickable { sounds.play(Sfx.Tap); onChange(code) }
                     .padding(horizontal = 22.dp, vertical = 10.dp),
             ) {
                 Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = if (lang == code) Plof.Ink else Plof.Cream)

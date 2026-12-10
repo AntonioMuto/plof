@@ -36,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.plof.game.R
+import app.plof.game.core.audio.LocalSounds
+import app.plof.game.core.audio.Sfx
 import app.plof.game.core.network.FoundWord
 import app.plof.game.core.network.RoundResult
 import app.plof.game.core.ui.PlofButton
@@ -47,7 +49,9 @@ import kotlinx.coroutines.launch
 fun SummaryScreen(result: RoundResult, values: Map<String, Int>, onAgain: () -> Unit, onHome: () -> Unit) {
     val count = remember { Animatable(0f) }
     val pop = remember { Animatable(0.3f) }
+    val sounds = LocalSounds.current
     LaunchedEffect(result) {
+        sounds.play(Sfx.Result)
         launch { pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)) }
         count.animateTo(result.score.toFloat(), tween(1100, easing = FastOutSlowInEasing))
     }

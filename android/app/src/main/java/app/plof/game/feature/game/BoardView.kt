@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,6 +38,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.plof.game.core.audio.LocalSounds
+import app.plof.game.core.audio.Sfx
 import app.plof.game.core.game.Board
 import app.plof.game.core.ui.Haptics
 import app.plof.game.core.ui.Particles
@@ -85,7 +88,11 @@ fun BoardView(
         var path by remember { mutableStateOf(emptyList<Int>()) }
         var finger by remember { mutableStateOf<Offset?>(null) }
         var pressedCol by remember { mutableStateOf<Int?>(null) }
+        // esito nascosto: quello che era sullo schermo quando è iniziata una nuova parola
+        var hiddenFeedback by remember { mutableStateOf(-1L) }
         val state by rememberUpdatedState(ui)
+        val sounds = LocalSounds.current
+        val scope = rememberCoroutineScope()
 
         // esito della parola: il percorso resta colorato e sfuma
         val fade = remember { Animatable(0f) }
@@ -96,6 +103,8 @@ fun BoardView(
                 Verdict.Pending -> fade.snapTo(1f)
                 Verdict.Valid -> {
                     haptics.confirm()
+                    val long = Board.letters(state.grid, f.path) >= 6
+                    sounds.play(if (long) Sfx.ValidBig else Sfx.Valid)
                     if (Board.letters(state.grid, f.path) >= 7) haptics.big()
                     val c = geo.center(f.path.last())
                     particles.burst(
@@ -103,11 +112,14 @@ fun BoardView(
                         listOf(Plof.Gold, Plof.Ruby, Plof.Cream, Plof.Valid, Color(0xFF7FD6FF)),
                         speed = geo.cell * 5f, sizePx = geo.cell * 0.16f,
                     )
-                    fade.snapTo(1f); fade.animateTo(0f, tween(700))
+                    fade.snapTo(1f); fade.animateTo(0f, tween(600))
                 }
-                Verdict.Duplicate -> { haptics.tick(); fade.snapTo(1f); fade.animateTo(0f, tween(700)) }
+                Verdict.Duplicate -> {
+                    haptics.tick(); sounds.play(Sfx.Duplicate)
+                    fade.snapTo(1f); fade.animateTo(0f, tween(600))
+                }
                 Verdict.Invalid, Verdict.TooShort -> {
-                    haptics.reject()
+                    haptics.reject(); sounds.play(Sfx.Invalid)
                     fade.snapTo(1f)
                     launch { fade.animateTo(0f, tween(650)) }
                     for (x in listOf(1f, -1f, 0.7f, -0.7f, 0.35f, 0f)) shake.animateTo(x, tween(45))
@@ -156,7 +168,13 @@ fun BoardView(
                             }
                             Phase.Linking -> {
                                 path = geo.hit(down.position)?.let { Board.step(state.grid, emptyList(), it) } ?: emptyList()
-                                if (path.isNotEmpty()) haptics.tick()
+                                if (path.isNotEmpty()) {
+                                    haptics.tick()
+                                    sounds.note(0)
+                                    // nuova parola: l'esito della precedente sparisce subito
+                                    hiddenFeedback = state.feedback?.id ?: -1L
+                                    scope.launch { shake.snapTo(0f) }
+                                }
                                 onPathChange(path)
                                 finger = down.position
                                 down.consume()
@@ -169,7 +187,7 @@ fun BoardView(
                                     if (cell != null) {
                                         val next = Board.step(state.grid, path, cell)
                                         if (next != path) {
-                                            if (next.size > path.size) haptics.tick()
+                                            if (next.size > path.size) { haptics.tick(); sounds.note(next.size - 1) }
                                             path = next
                                             onPathChange(path)
                                         }
@@ -186,7 +204,7 @@ fun BoardView(
                     }
                 },
         ) {
-            val fb = ui.feedback
+            val fb = ui.feedback?.takeIf { it.id != hiddenFeedback }
             for (i in 0 until Board.CELLS) {
                 val letter = ui.grid[i]
                 if (letter.isEmpty()) continue
@@ -216,6 +234,7 @@ fun BoardView(
                     onLand = {
                         particles.dust(geo.origin(i) + Offset(geo.cell / 2, geo.cell), geo.cell, geo.cell * 0.12f)
                         haptics.drop()
+                        sounds.play(Sfx.Drop, rate = 1.25f - 0.08f * Board.row(i))
                     },
                 )
             }

@@ -49,6 +49,7 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | POST | `/plays/{id}/place` | `{index, column}` o `{index, auto: true}` |
 | POST | `/plays/{id}/words` | `{words: [{word, path, t_ms}]}` → esito di ciascuna |
 | POST | `/plays/{id}/finish` | Chiude il round: punteggio, parole possibili, migliori mancate |
+| GET | `/dict/{lang}` | Elenco delle parole (A-Z ordinate, una per riga, gzip, ETag) per il verdetto immediato sul telefono; il server resta l'arbitro |
 | POST | `/matches` | `{lang, mode: friend\|random\|rubies\|bot, opponent? \| opponent_nickname?, stake?, bot_id?}` |
 | GET | `/matches?status=active\|finished` | Prima i match in cui tocca a te |
 | GET | `/matches/{id}` | Round, punteggi visibili, turno, scadenza, esito |

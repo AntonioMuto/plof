@@ -95,6 +95,25 @@ class PlofApi(private val settings: Settings) {
     suspend fun finish(id: String): RoundResult =
         call(post<Unit>("/v1/plays/$id/finish", null, null), RoundResult.serializer())
 
+    // ------------------------------------------------------------------ dizionario
+
+    // l'elenco delle parole pesa qualche MB: più tempo per leggerlo
+    private val slow by lazy { client.newBuilder().readTimeout(90, TimeUnit.SECONDS).build() }
+
+    /** Scarica l'elenco delle parole della lingua; null se quello con [etag] è ancora valido. */
+    suspend fun dictionary(lang: String, etag: String?): Pair<ByteArray, String?>? = runInterruptible(Dispatchers.IO) {
+        val req = Request.Builder().url(settings.apiUrl + "/v1/dict/$lang").get()
+            .apply { if (etag != null) header("If-None-Match", etag) }
+            .build()
+        slow.newCall(req).execute().use { resp ->
+            when {
+                resp.code == 304 -> null
+                !resp.isSuccessful -> throw resp.toApiException()
+                else -> resp.body!!.bytes() to resp.header("ETag")
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ HTTP
 
     private fun get(path: String) = Request.Builder().url(settings.apiUrl + path).get().build()

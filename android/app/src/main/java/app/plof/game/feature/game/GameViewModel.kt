@@ -3,7 +3,9 @@ package app.plof.game.feature.game
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.plof.game.core.data.DictionaryStore
 import app.plof.game.core.game.Board
+import app.plof.game.core.game.WordList
 import app.plof.game.core.network.ApiException
 import app.plof.game.core.network.PlayView
 import app.plof.game.core.network.PlofApi
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 enum class Phase { Loading, Building, Countdown, Linking, Finishing, Done, Error }
@@ -46,7 +50,11 @@ data class GameUi(
     val error: String? = null,
 )
 
-class GameViewModel(private val api: PlofApi, private val lang: String) : ViewModel() {
+class GameViewModel(
+    private val api: PlofApi,
+    private val dictionaries: DictionaryStore,
+    private val lang: String,
+) : ViewModel() {
     private val _ui = MutableStateFlow(GameUi())
     val ui: StateFlow<GameUi> = _ui.asStateFlow()
 
@@ -58,13 +66,20 @@ class GameViewModel(private val api: PlofApi, private val lang: String) : ViewMo
     private var linkStartServer = 0L
     private var timerJob: Job? = null
 
+    // verdetto immediato con il dizionario sul telefono; il server conferma in coda, in ordine
+    private var words: WordList? = dictionaries.cached(lang)
+    private val sendLock = Mutex()
+    private var unconfirmed = 0 // punti dati in anticipo e non ancora confermati dal server
+
     init {
+        if (words == null) viewModelScope.launch { words = dictionaries.get(lang) }
         start()
     }
 
     fun start() {
         timerJob?.cancel()
         placing = false
+        unconfirmed = 0
         _ui.value = GameUi()
         viewModelScope.launch {
             runCatching { api.startPractice(lang) }
@@ -124,28 +139,53 @@ class GameViewModel(private val api: PlofApi, private val lang: String) : ViewMo
             return
         }
         val id = ++feedbackSeq
-        _ui.update { it.copy(feedback = Feedback(id, word, path, Verdict.Pending)) }
+        val list = words
+        val local = when {
+            list == null -> Verdict.Pending
+            s.found.any { it.first == word } -> Verdict.Duplicate
+            word in list -> Verdict.Valid
+            else -> Verdict.Invalid
+        }
+        val localPts = if (local == Verdict.Valid) Board.points(s.grid, path, s.values) else 0
+        if (local == Verdict.Valid) unconfirmed += localPts
+        _ui.update {
+            it.copy(
+                feedback = Feedback(id, word, path, local, localPts),
+                found = if (local == Verdict.Valid) listOf(word to localPts) + it.found else it.found,
+                score = it.score + localPts,
+            )
+        }
         val tMs = (now() + offset - linkStartServer).coerceAtLeast(0).toInt()
         viewModelScope.launch {
-            runCatching { api.submit(playId, listOf(WordIn(word, path, tMs))) }
-                .onSuccess { out ->
-                    val r = out.results.firstOrNull() ?: return@onSuccess
-                    val verdict = when (r.verdict) {
-                        "valid" -> Verdict.Valid
-                        "duplicate" -> Verdict.Duplicate
-                        else -> Verdict.Invalid
+            sendLock.withLock {
+                runCatching { api.submit(playId, listOf(WordIn(word, path, tMs))) }
+                    .onSuccess { out ->
+                        if (local == Verdict.Valid) unconfirmed -= localPts
+                        val r = out.results.firstOrNull() ?: return@onSuccess
+                        val verdict = when (r.verdict) {
+                            "valid" -> Verdict.Valid
+                            "duplicate" -> Verdict.Duplicate
+                            else -> Verdict.Invalid
+                        }
+                        _ui.update {
+                            var found = it.found
+                            if (local == Verdict.Valid) found = found.filterNot { f -> f.first == word }
+                            if (verdict == Verdict.Valid) found = listOf(r.word to r.points) + found.filterNot { f -> f.first == r.word }
+                            // l'esito mostrato cambia solo se il server non è d'accordo
+                            val fb = it.feedback
+                            val fix = fb?.id == id && (fb.verdict != verdict || fb.points != r.points)
+                            it.copy(
+                                score = out.play.score + unconfirmed,
+                                found = if (verdict == Verdict.Valid || local == Verdict.Valid) found else it.found,
+                                feedback = if (fix) Feedback(id, r.word, path, verdict, r.points) else fb,
+                            )
+                        }
                     }
-                    _ui.update {
-                        it.copy(
-                            score = out.play.score,
-                            found = if (verdict == Verdict.Valid) listOf(r.word to r.points) + it.found else it.found,
-                            feedback = if (it.feedback?.id == id) Feedback(id, r.word, path, verdict, r.points) else it.feedback,
-                        )
+                    .onFailure { e ->
+                        if (local == Verdict.Valid) unconfirmed -= localPts
+                        if (e is ApiException && e.code == "ROUND_OVER") finish() else fail(e)
                     }
-                }
-                .onFailure { e ->
-                    if (e is ApiException && e.code == "ROUND_OVER") finish() else fail(e)
-                }
+            }
         }
     }
 
@@ -155,7 +195,8 @@ class GameViewModel(private val api: PlofApi, private val lang: String) : ViewMo
         timerJob?.cancel()
         _ui.update { it.copy(phase = Phase.Finishing) }
         viewModelScope.launch {
-            runCatching { api.finish(playId) }
+            // prima arrivano le parole ancora in coda, poi la chiusura
+            runCatching { sendLock.withLock { api.finish(playId) } }
                 .onSuccess { r -> _ui.update { it.copy(phase = Phase.Done, result = r, score = r.score) } }
                 .onFailure(::fail)
         }
@@ -191,7 +232,7 @@ class GameViewModel(private val api: PlofApi, private val lang: String) : ViewMo
                 autoCells = auto,
                 linkStart = v.linkStartsAt?.let(::local) ?: 0,
                 linkEnd = v.linkEndsAt?.let(::local) ?: 0,
-                score = v.score,
+                score = v.score + unconfirmed,
             )
         }
         schedule()
@@ -236,8 +277,8 @@ class GameViewModel(private val api: PlofApi, private val lang: String) : ViewMo
 
     private fun now() = System.currentTimeMillis()
 
-    class Factory(private val api: PlofApi, private val lang: String) : ViewModelProvider.Factory {
+    class Factory(private val api: PlofApi, private val dictionaries: DictionaryStore, private val lang: String) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = GameViewModel(api, lang) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = GameViewModel(api, dictionaries, lang) as T
     }
 }

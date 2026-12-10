@@ -20,6 +20,14 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_LANG, null) ?: defaultLang()
         set(v) = prefs.edit { putString(KEY_LANG, v) }
 
+    var soundOn: Boolean
+        get() = prefs.getBoolean(KEY_SOUND, true)
+        set(v) = prefs.edit { putBoolean(KEY_SOUND, v) }
+
+    var musicOn: Boolean
+        get() = prefs.getBoolean(KEY_MUSIC, true)
+        set(v) = prefs.edit { putBoolean(KEY_MUSIC, v) }
+
     @get:Synchronized @set:Synchronized
     var accessToken: String?
         get() = prefs.getString(KEY_ACCESS, null)
@@ -49,5 +57,7 @@ class Settings(context: Context) {
         private const val KEY_ACCESS = "access_token"
         private const val KEY_REFRESH = "refresh_token"
         private const val KEY_TEST_ID = "test_user_id"
+        private const val KEY_SOUND = "sound_on"
+        private const val KEY_MUSIC = "music_on"
     }
 }
