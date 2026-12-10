@@ -24,7 +24,9 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/httpx"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/profile"
 	"github.com/AntonioMuto/plof/backend/internal/shop"
+	"github.com/AntonioMuto/plof/backend/internal/social"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
@@ -36,6 +38,7 @@ type Server struct {
 	Wallet  *wallet.Service
 	Daily   *daily.Service
 	Shop    *shop.Service
+	Social  *social.Service
 }
 
 // Deps sono le dipendenze del server.
@@ -69,6 +72,9 @@ func New(d Deps) (*Server, error) {
 		AvatarAllowed: shopSvc.AvatarAllowed,
 	}
 	shopH := &shop.Handlers{Service: shopSvc}
+	socialSvc := social.NewService(d.Pool)
+	socialH := &social.Handlers{Service: socialSvc}
+	profileH := &profile.Handlers{Service: profile.NewService(d.Pool)}
 	if err := bot.Sync(context.Background(), d.Pool); err != nil {
 		return nil, fmt.Errorf("bot: %w", err)
 	}
@@ -99,13 +105,15 @@ func New(d Deps) (*Server, error) {
 			walletH.Routes(r)
 			dailyH.Routes(r)
 			shopH.Routes(r)
+			socialH.Routes(r)
+			profileH.Routes(r)
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, http.StatusNotFound, httpx.ErrNotFound) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusMethodNotAllowed, httpx.E(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed"))
 	})
-	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc, Daily: dailySvc, Shop: shopSvc}
+	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc, Daily: dailySvc, Shop: shopSvc, Social: socialSvc}
 	if d.Tune != nil {
 		d.Tune(srv)
 	}

@@ -16,6 +16,8 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | `internal/bot` | Personaggi del computer: catalogo per lingua, strategie di costruzione per livello, scelta delle parole e dei tempi |
 | `internal/daily` | Sfida giornaliera: seme del giorno, un tentativo, classifica generale e amici, serie, chiusura con premi, archivio |
 | `internal/anticheat` | Controlli statistici sui risultati (copertura, ritmo, intervalli) prima dei premi |
+| `internal/social` | Amici e richieste, blocchi, segnalazioni |
+| `internal/profile` | Profilo pubblico: statistiche, vetrina, testa a testa, ultimi match, privacy |
 | `internal/shop` | Negozio con rotazione settimanale e sconti, acquisti in rubini, inventario, equipaggiamento |
 | `internal/wallet` | Rubini: saldo, registro dei movimenti idempotente, escrow delle poste, bonus giornaliero |
 | `internal/auth` | Accesso Google, JWT, refresh token a rotazione, profilo base, eliminazione account |
@@ -61,6 +63,14 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | POST | `/shop/buy` | `{item_id}`: compra al prezzo della settimana |
 | GET | `/me/inventory` | Oggetti posseduti (gratuiti compresi), equipaggiamento per slot, raccolta avatar |
 | POST | `/me/equip` | `{slot: tile\|table\|trail\|drop\|effect\|avatar\|frame\|title, item_id}`; `item_id` vuoto = predefinito |
+| GET | `/friends` | `{friends, incoming, outgoing}` |
+| POST | `/friends` | `{user_id \| nickname}`: chiede l'amicizia, o la accetta se l'altro l'aveva chiesta |
+| DELETE | `/friends/{id}` | Toglie un amico, ritira o rifiuta una richiesta |
+| GET · POST · DELETE | `/blocks` · `/blocks/{id}` | Blocca `{user_id \| nickname}` (toglie l'amicizia e rifiuta gli inviti in sospeso), sblocca |
+| POST | `/reports` | `{user_id, reason: cheating\|nickname\|abuse\|other, match_id?, note?}` → 202 |
+| GET | `/users/{id}/profile` | Profilo pubblico (`me` per il proprio); se privato, a chi non è amico solo l'intestazione |
+| GET | `/users/{id}/head-to-head` | Bilancio con me e ultimo match (per la rivincita) |
+| GET | `/users/{id}/matches?limit=10` | Ultimi match conclusi |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
 ### Come funziona un round
@@ -140,6 +150,17 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   La scelta dipende solo dalla data, quindi è uguale su tutti i server.
 - Acquisto e addebito nella stessa transazione, con chiave `shop:<utente>:<oggetto>`: due richieste
   contemporanee pagano una volta sola. L'avatar si cambia solo con uno posseduto, anche da `PATCH /me`.
+
+### Social e profili (spec §7.5, §8.3)
+
+- Un'amicizia è una riga di `friends` (chi chiede → chi riceve), `pending` finché non è accettata.
+  Due richieste incrociate diventano un'amicizia. Bot esclusi. Massimo 300 amici e 50 richieste in sospeso.
+- Il blocco vale nei due sensi e non si rivela: per l'altro il giocatore "non esiste" (amicizia,
+  sfide, profilo). Le segnalazioni restano in `reports` per la moderazione; una aperta sullo stesso
+  giocatore non si duplica, massimo 20 al giorno.
+- Il profilo mostra solo dati di gioco: statistiche per lingua e totali, ultimi 30 giorni, contro
+  gli amici, miglior round con la griglia, sfida giornaliera e serie, vetrina, raccolta di avatar e
+  tessere, lettera preferita. I match contro il computer non contano. Rating e obiettivi: in arrivo.
 
 ### Accesso e sessioni
 
