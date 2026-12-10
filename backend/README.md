@@ -8,6 +8,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 |---|---|
 | `cmd/api` | Server HTTP; `-migrate` applica le migrazioni ed esce |
 | `cmd/worker` | Job ogni minuto: turni scaduti, round abbandonati, promemoria, chiusura e premi della sfida giornaliera; invio delle notifiche ogni 3 s |
+| `cmd/plofdict` | Genera i dizionari `it.txt` ed `en.txt` da fonti libere fissate a un commit (vedi `deploy/dict/README.md`) |
 | `cmd/plofsim` | Simulatore da riga di comando per provare il motore e tarare la distribuzione delle lettere |
 | `internal/game` | Motore puro, senza I/O: configurazione per lingua, seme, sequenza, griglia a gravità, pose, replay, percorsi, punteggio, unione, risolutore, vincitore del match, confronto parole |
 | `internal/dict` | Normalizzazione (accenti rimossi, solo A-Z), trie compatto, caricamento da elenco |
@@ -248,6 +249,7 @@ Servono PostgreSQL 15+ e Redis. Con `PLOF_ENV=dev` le migrazioni si applicano al
 
 ```sh
 cp .env.example .env      # compilare JWT_SECRET e i dizionari
+go run ./cmd/plofdict -out ../deploy/dict   # genera deploy/dict/it.txt ed en.txt
 set -a; . ./.env; set +a
 go run ./cmd/api
 ```
@@ -282,4 +284,5 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 - Indice di frequenza per far preferire ai bot le parole comuni
 - Play Integrity per i round che danno rubini o classifica (spec §5)
-- Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)
+- Indice di frequenza delle parole (bot che preferiscono le parole comuni) ed elenco di località per
+  ripulire l'italiano (es. ROMA è ancora valida)

@@ -31,7 +31,11 @@ raggiungibili da fuori: l'unica porta aperta è quella di Caddy.
    ```sh
    git clone https://github.com/AntonioMuto/plof.git ~/plof && cd ~/plof/deploy
    cp .env.example .env && chmod 600 .env && nano .env
-   scp ...  # dizionari in dict/it.txt e dict/en.txt
+   ```
+   I dizionari si generano sul proprio computer e si copiano (vedi `dict/README.md`):
+   ```sh
+   cd backend && go run ./cmd/plofdict -out ../deploy/dict
+   scp ../deploy/dict/it.txt ../deploy/dict/en.txt plof@vps:~/plof/deploy/dict/
    ```
 4. **Notifiche push**: nella console Firebase, *Impostazioni progetto → Account di servizio →
    Genera nuova chiave privata*; il file va in `deploy/secrets/fcm.json` (`chmod 600`). Lo usa solo
