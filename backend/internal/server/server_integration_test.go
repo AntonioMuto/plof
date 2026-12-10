@@ -30,6 +30,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/db"
+	"github.com/AntonioMuto/plof/backend/internal/platform/ratelimit"
 	"github.com/AntonioMuto/plof/backend/migrations"
 )
 
@@ -123,6 +124,9 @@ func setup(t *testing.T) *api {
 		Configs: map[game.Lang]*game.Config{game.Italian: game.ItalianConfig()},
 		Dicts:   map[game.Lang]*dict.Trie{game.Italian: testDict},
 		Tune: func(s *Server) {
+			// i test giocano molti round di fila con lo stesso utente: limiti larghi, tranne
+			// nel test dedicato che li stringe
+			s.UserLimit.SetRules(ratelimit.Rule{Name: "all", Prefix: "/v1/", Limit: 100000, Window: time.Minute})
 			if !realCountdown {
 				s.Play.Countdown = 0 // niente attesa prima dell'unione: i match hanno molti round
 			}

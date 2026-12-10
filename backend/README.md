@@ -75,6 +75,16 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/leaderboards/rating?lang=&scope=all\|friends&offset=` | Classifica per rating con la propria riga; nella generale solo rating non provvisori |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
+### Limiti di richieste
+
+- Finestre fisse in Redis, condivise tra le repliche (`internal/platform/ratelimit`, regole in
+  `internal/server/limits.go`). Oltre il limite: 429 `RATE_LIMITED` con `Retry-After`.
+- Per IP sulle rotte di accesso: 30 al minuto. Per utente: 300 al minuto in tutto (un round ne usa
+  circa 30 in due minuti); più stretti per creare match (60), amici e blocchi (30), segnalazioni (10),
+  acquisti (20), modifica del profilo (20).
+- L'IP è quello che Caddy mette in `X-Real-IP`: l'API non va esposta direttamente su Internet.
+- Se Redis non risponde le richieste passano (meglio un limite saltato che il gioco fermo).
+
 ### Risposte leggere
 
 - gzip sulle risposte JSON (OkHttp lo gestisce da solo): il catalogo passa da 5,8 KB a 0,8 KB.
@@ -237,5 +247,5 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 - Notifiche push; obiettivi e livelli che sbloccano oggetti (spec §7.2)
 - Indice di frequenza per far preferire ai bot le parole comuni; cornice "Campione del giorno" e notifiche della sfida giornaliera
-- Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
+- Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)

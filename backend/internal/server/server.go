@@ -23,6 +23,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/match"
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/httpx"
+	"github.com/AntonioMuto/plof/backend/internal/platform/ratelimit"
 	"github.com/AntonioMuto/plof/backend/internal/play"
 	"github.com/AntonioMuto/plof/backend/internal/profile"
 	"github.com/AntonioMuto/plof/backend/internal/shop"
@@ -39,6 +40,8 @@ type Server struct {
 	Daily   *daily.Service
 	Shop    *shop.Service
 	Social  *social.Service
+	// Limiti di richieste: per IP sulle rotte di accesso, per utente sulle altre.
+	IPLimit, UserLimit *ratelimit.Limiter
 }
 
 // Deps sono le dipendenze del server.
@@ -86,6 +89,9 @@ func New(d Deps) (*Server, error) {
 	matchH := &match.Handlers{Service: matchSvc}
 	walletH := &wallet.Handlers{Service: walletSvc}
 
+	ipLimit := ratelimit.New(d.Redis, DefaultIPRules()...)
+	userLimit := ratelimit.New(d.Redis, DefaultUserRules()...)
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(20*time.Second))
 	// gzip per le risposte JSON (dal client Android con OkHttp è trasparente); le piccole
@@ -99,9 +105,12 @@ func New(d Deps) (*Server, error) {
 		httpx.JSON(w, code, map[string]string{"status": status})
 	})
 	r.Route("/v1", func(r chi.Router) {
-		authH.PublicRoutes(r)
 		r.Group(func(r chi.Router) {
-			r.Use(tokens.Middleware, httpx.ETag)
+			r.Use(ipLimit.Middleware(ratelimit.IP))
+			authH.PublicRoutes(r)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(tokens.Middleware, userLimit.Middleware(func(r *http.Request) string { return auth.UserID(r.Context()) }), httpx.ETag)
 			authH.Routes(r)
 			playH.Routes(r)
 			matchH.Routes(r)
@@ -116,7 +125,7 @@ func New(d Deps) (*Server, error) {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusMethodNotAllowed, httpx.E(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed"))
 	})
-	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc, Daily: dailySvc, Shop: shopSvc, Social: socialSvc}
+	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc, Daily: dailySvc, Shop: shopSvc, Social: socialSvc, IPLimit: ipLimit, UserLimit: userLimit}
 	if d.Tune != nil {
 		d.Tune(srv)
 	}
