@@ -1,0 +1,487 @@
+package match
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/AntonioMuto/plof/backend/internal/dict"
+	"github.com/AntonioMuto/plof/backend/internal/game"
+	"github.com/AntonioMuto/plof/backend/internal/play"
+)
+
+// Errori del servizio; gli handler li traducono in codici per il client.
+var (
+	ErrNotFound         = errors.New("match: non trovato")
+	ErrLangUnavailable  = errors.New("match: lingua non disponibile")
+	ErrModeUnavailable  = errors.New("match: modalità non ancora disponibile")
+	ErrOpponentNotFound = errors.New("match: avversario non trovato")
+	ErrOpponentInvalid  = errors.New("match: avversario non valido")
+	ErrTooManyMatches   = errors.New("match: troppi match in corso")
+	ErrNotYourTurn      = errors.New("match: non è il tuo turno")
+	ErrRoundPlayed      = errors.New("match: round già giocato")
+	ErrRoundInvalid     = errors.New("match: round inesistente")
+	ErrClosed           = errors.New("match: il match è chiuso")
+	ErrNotInvited       = errors.New("match: nessun invito da accettare")
+	ErrRecapUnavailable = errors.New("match: resoconto non ancora disponibile")
+)
+
+// Service gestisce i match.
+type Service struct {
+	pool    *pgxpool.Pool
+	play    *play.Service
+	configs map[game.Lang]*game.Config
+	dicts   map[game.Lang]*dict.Trie
+	now     func() time.Time
+
+	TurnTimeout time.Duration // 48 h (spec §4.1)
+	MaxActive   int           // match in corso per giocatore (spec §4.1: 20)
+	StaleAfter  time.Duration // un round avviato e mai chiuso viene chiuso d'ufficio dopo questo tempo
+}
+
+// NewService crea il servizio e si registra per la chiusura dei round dei match.
+func NewService(pool *pgxpool.Pool, ps *play.Service, configs map[game.Lang]*game.Config, dicts map[game.Lang]*dict.Trie) *Service {
+	s := &Service{
+		pool: pool, play: ps, configs: configs, dicts: dicts, now: time.Now,
+		TurnTimeout: 48 * time.Hour, MaxActive: 20, StaleAfter: 10 * time.Minute,
+	}
+	ps.OnFinish(play.KindMatch, s.onPlayFinished)
+	return s
+}
+
+// CreateRequest è la richiesta di un nuovo match.
+type CreateRequest struct {
+	Lang             game.Lang `json:"lang"`
+	Mode             string    `json:"mode"`    // friend, random (bot e rubies in arrivo)
+	Variant          string    `json:"variant"` // classic (crazy in arrivo)
+	Opponent         string    `json:"opponent"`
+	OpponentNickname string    `json:"opponent_nickname"`
+}
+
+// Create crea un match. Con mode=random si entra in un match in attesa di avversario, se ce
+// n'è uno nella stessa lingua, altrimenti se ne crea uno nuovo. Chi crea gioca subito il round 1.
+func (s *Service) Create(ctx context.Context, userID string, req CreateRequest) (*View, error) {
+	if s.configs[req.Lang] == nil || s.dicts[req.Lang] == nil {
+		return nil, ErrLangUnavailable
+	}
+	if req.Variant != "" && req.Variant != "classic" {
+		return nil, ErrModeUnavailable
+	}
+	if req.Mode != "friend" && req.Mode != "random" {
+		return nil, ErrModeUnavailable
+	}
+	var id string
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// serializza le creazioni dello stesso utente, così il limite di match vale davvero
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+			return err
+		}
+		var active int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM matches
+			WHERE (player_a = $1 OR player_b = $1) AND status IN ('pending', 'active')`, userID).Scan(&active); err != nil {
+			return err
+		}
+		if active >= s.MaxActive {
+			return ErrTooManyMatches
+		}
+		if req.Mode == "random" {
+			joined, err := s.joinRandom(ctx, tx, userID, req.Lang)
+			if err != nil || joined != "" {
+				id = joined
+				return err
+			}
+			return s.insert(ctx, tx, &id, userID, nil, req)
+		}
+		opp, err := s.resolveOpponent(ctx, tx, userID, req)
+		if err != nil {
+			return err
+		}
+		return s.insert(ctx, tx, &id, userID, &opp, req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.View(ctx, userID, id)
+}
+
+func (s *Service) insert(ctx context.Context, tx pgx.Tx, id *string, userID string, opponent *string, req CreateRequest) error {
+	if err := tx.QueryRow(ctx, `INSERT INTO matches (lang, mode, variant, player_a, player_b, status)
+		VALUES ($1, $2, 'classic', $3, $4, 'pending') RETURNING id::text`,
+		req.Lang, req.Mode, userID, opponent).Scan(id); err != nil {
+		return err
+	}
+	for n := 1; n <= Rounds; n++ {
+		seed, err := game.NewSeed()
+		if err != nil {
+			return err
+		}
+		// config_version 0 = configurazione predefinita nel codice (game_config ancora vuota)
+		if _, err := tx.Exec(ctx, `INSERT INTO rounds (match_id, round_no, seed, config_version) VALUES ($1, $2, $3, 0)`,
+			*id, n, seed[:]); err != nil {
+			return err
+		}
+	}
+	return s.advance(ctx, tx, *id)
+}
+
+func (s *Service) resolveOpponent(ctx context.Context, tx pgx.Tx, userID string, req CreateRequest) (string, error) {
+	var opp string
+	var err error
+	switch {
+	case req.Opponent != "":
+		err = tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id::text = $1 AND deleted_at IS NULL AND NOT is_bot`,
+			req.Opponent).Scan(&opp)
+	case req.OpponentNickname != "":
+		err = tx.QueryRow(ctx, `SELECT id::text FROM users WHERE lower(nickname) = lower($1) AND deleted_at IS NULL AND NOT is_bot`,
+			req.OpponentNickname).Scan(&opp)
+	default:
+		return "", ErrOpponentNotFound
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrOpponentNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if opp == userID {
+		return "", ErrOpponentInvalid
+	}
+	var blocked bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blocks
+		WHERE (user_id = $1 AND blocked_id = $2) OR (user_id = $2 AND blocked_id = $1))`, userID, opp).Scan(&blocked); err != nil {
+		return "", err
+	}
+	if blocked {
+		return "", ErrOpponentNotFound // non si rivela il blocco
+	}
+	return opp, nil
+}
+
+// joinRandom cerca un match casuale in attesa di avversario, nella stessa lingua, in cui chi
+// l'ha creato ha già giocato il round 1 (così chi entra può giocare subito).
+// TODO: preferire avversari di livello simile quando ci sarà il rating Glicko-2 (spec §4).
+func (s *Service) joinRandom(ctx context.Context, tx pgx.Tx, userID string, lang game.Lang) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `
+		SELECT m.id::text FROM matches m
+		WHERE m.mode = 'random' AND m.lang = $1 AND m.status = 'pending' AND m.player_b IS NULL
+		  AND m.player_a <> $2
+		  AND EXISTS (SELECT 1 FROM round_plays p JOIN rounds r ON r.id = p.round_id
+		              WHERE r.match_id = m.id AND r.round_no = 1 AND p.user_id = m.player_a AND p.status = 'done')
+		  AND NOT EXISTS (SELECT 1 FROM blocks b
+		              WHERE (b.user_id = m.player_a AND b.blocked_id = $2) OR (b.user_id = $2 AND b.blocked_id = m.player_a))
+		ORDER BY m.created_at
+		LIMIT 1
+		FOR UPDATE OF m SKIP LOCKED`, lang, userID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE matches SET player_b = $2, status = 'active' WHERE id = $1`, id, userID); err != nil {
+		return "", err
+	}
+	return id, s.advance(ctx, tx, id)
+}
+
+// Accept accetta l'invito di un amico.
+func (s *Service) Accept(ctx context.Context, userID, matchID string) (*View, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		m, err := lockMatch(ctx, tx, matchID, userID)
+		if err != nil {
+			return err
+		}
+		if m.seat(userID) != SeatB || m.Status != "pending" {
+			return ErrNotInvited
+		}
+		_, err = tx.Exec(ctx, `UPDATE matches SET status = 'active' WHERE id = $1`, matchID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.View(ctx, userID, matchID)
+}
+
+// Decline rifiuta l'invito di un amico.
+func (s *Service) Decline(ctx context.Context, userID, matchID string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		m, err := lockMatch(ctx, tx, matchID, userID)
+		if err != nil {
+			return err
+		}
+		if m.seat(userID) != SeatB || m.Status != "pending" {
+			return ErrNotInvited
+		}
+		if _, err := tx.Exec(ctx, `UPDATE matches SET status = 'declined', finished_at = now() WHERE id = $1`, matchID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, matchID)
+		return err
+	})
+}
+
+// StartRound avvia (o riprende) il round n del match per il giocatore.
+func (s *Service) StartRound(ctx context.Context, userID, matchID string, n int) (*play.View, error) {
+	if n < 1 || n > Rounds {
+		return nil, ErrRoundInvalid
+	}
+	var (
+		resumeID string
+		view     *play.View
+	)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		m, err := lockMatch(ctx, tx, matchID, userID)
+		if err != nil {
+			return err
+		}
+		if m.Status != "pending" && m.Status != "active" {
+			return ErrClosed
+		}
+		seat := m.seat(userID)
+		var (
+			playID string
+			status string
+		)
+		err = tx.QueryRow(ctx, `SELECT p.id::text, p.status FROM round_plays p JOIN rounds r ON r.id = p.round_id
+			WHERE r.match_id = $1 AND r.round_no = $2 AND p.user_id = $3`, matchID, n, userID).Scan(&playID, &status)
+		switch {
+		case err == nil && status == "done":
+			return ErrRoundPlayed
+		case err == nil:
+			resumeID = playID // round già avviato: si riprende, non si ricomincia
+			return nil
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		played, err := loadPlayed(ctx, tx, matchID, m)
+		if err != nil {
+			return err
+		}
+		if !played.CanPlay(seat, n) {
+			return ErrNotYourTurn
+		}
+		if seat == SeatB && m.Status == "pending" {
+			// giocare il proprio turno vale come accettazione dell'invito
+			if _, err := tx.Exec(ctx, `UPDATE matches SET status = 'active' WHERE id = $1`, matchID); err != nil {
+				return err
+			}
+		}
+		var (
+			roundID string
+			seedB   []byte
+		)
+		if err := tx.QueryRow(ctx, `SELECT id::text, seed FROM rounds WHERE match_id = $1 AND round_no = $2`,
+			matchID, n).Scan(&roundID, &seedB); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO round_plays (round_id, user_id, status) VALUES ($1, $2, 'building')
+			RETURNING id::text`, roundID, userID).Scan(&playID); err != nil {
+			return err
+		}
+		var seed game.Seed
+		copy(seed[:], seedB)
+		// lo stato del round va in Redis prima del commit: se la transazione fallisce resta
+		// solo uno stato orfano che scade da solo
+		view, err = s.play.StartRound(ctx, userID, m.langCode, play.StartOptions{ID: playID, Seed: seed, Kind: play.KindMatch})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resumeID != "" {
+		v, err := s.play.Get(ctx, userID, resumeID)
+		if errors.Is(err, play.ErrNotFound) {
+			// stato perso (scaduto): il round si chiude con quello che c'è
+			if err := s.settleLost(ctx, resumeID); err != nil {
+				return nil, err
+			}
+			return nil, ErrRoundPlayed
+		}
+		return v, err
+	}
+	return view, nil
+}
+
+// onPlayFinished salva il risultato di un round e fa avanzare il match. È idempotente.
+func (s *Service) onPlayFinished(ctx context.Context, st *play.State, res *play.Result) error {
+	return s.saveResult(ctx, st.ID, res.Grid, res.Words, res.Score)
+}
+
+func (s *Service) settleLost(ctx context.Context, playID string) error {
+	return s.saveResult(ctx, playID, nil, nil, 0)
+}
+
+func (s *Service) saveResult(ctx context.Context, playID string, grid []game.Tile, words []play.Word, score int) error {
+	if words == nil {
+		words = []play.Word{}
+	}
+	wj, err := json.Marshal(words)
+	if err != nil {
+		return err
+	}
+	var gridText *string
+	if len(grid) > 0 {
+		g := make([]string, len(grid))
+		for i, t := range grid {
+			g[i] = string(t)
+		}
+		s := strings.Join(g, " ")
+		gridText = &s
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var matchID string
+		err := tx.QueryRow(ctx, `
+			UPDATE round_plays p SET status = 'done', grid = $2, words = $3, score = $4, finished_at = now()
+			FROM rounds r WHERE p.id = $1 AND r.id = p.round_id AND p.status <> 'done'
+			RETURNING r.match_id::text`, playID, gridText, wj, score).Scan(&matchID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // già salvato
+		}
+		if err != nil {
+			return err
+		}
+		return s.advance(ctx, tx, matchID)
+	})
+}
+
+// advance aggiorna il turno dopo una giocata, o chiude il match se è completo.
+func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID string) error {
+	m, err := lockMatch(ctx, tx, matchID, "")
+	if err != nil {
+		return err
+	}
+	if m.Status != "pending" && m.Status != "active" {
+		return nil
+	}
+	played, err := loadPlayed(ctx, tx, matchID, m)
+	if err != nil {
+		return err
+	}
+	next, ok := played.Next()
+	if !ok {
+		return s.finalize(ctx, tx, m)
+	}
+	holder := m.player(next.Seat)
+	if holder == "" { // tocca a B ma l'avversario casuale non c'è ancora: nessuna scadenza
+		_, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, matchID)
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1 AND user_id <> $2`, matchID, holder); err != nil {
+		return err
+	}
+	// se il turno resta allo stesso giocatore (es. B gioca round 1 e poi 2) la scadenza non cambia
+	_, err = tx.Exec(ctx, `INSERT INTO turns (match_id, user_id, due_at) VALUES ($1, $2, $3)
+		ON CONFLICT (match_id, user_id) DO NOTHING`, matchID, holder, s.now().Add(s.TurnTimeout))
+	return err
+}
+
+// ---------------------------------------------------------------- dati del match
+
+type matchRow struct {
+	ID, Lang, Mode, Variant, Status string
+	PlayerA                         string
+	PlayerB                         *string
+	Winner                          *string
+	RoundsA, RoundsB                int
+	CreatedAt                       time.Time
+	FinishedAt                      *time.Time
+	langCode                        game.Lang
+}
+
+func (m *matchRow) seat(userID string) Seat {
+	if m.PlayerB != nil && *m.PlayerB == userID {
+		return SeatB
+	}
+	return SeatA
+}
+
+func (m *matchRow) player(s Seat) string {
+	if s == SeatA {
+		return m.PlayerA
+	}
+	if m.PlayerB == nil {
+		return ""
+	}
+	return *m.PlayerB
+}
+
+const matchCols = `id::text, lang, mode, variant, status, player_a::text, player_b::text, winner::text,
+	rounds_a, rounds_b, created_at, finished_at`
+
+func scanMatch(row pgx.Row) (*matchRow, error) {
+	var m matchRow
+	err := row.Scan(&m.ID, &m.Lang, &m.Mode, &m.Variant, &m.Status, &m.PlayerA, &m.PlayerB, &m.Winner,
+		&m.RoundsA, &m.RoundsB, &m.CreatedAt, &m.FinishedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	m.langCode = game.Lang(m.Lang)
+	return &m, err
+}
+
+// lockMatch blocca la riga del match. Se userID non è vuoto, il match deve essere suo.
+func lockMatch(ctx context.Context, tx pgx.Tx, matchID, userID string) (*matchRow, error) {
+	m, err := scanMatch(tx.QueryRow(ctx, `SELECT `+matchCols+` FROM matches WHERE id::text = $1 FOR UPDATE`, matchID))
+	if err != nil {
+		return nil, err
+	}
+	if userID != "" && m.PlayerA != userID && (m.PlayerB == nil || *m.PlayerB != userID) {
+		return nil, ErrNotFound
+	}
+	return m, nil
+}
+
+type playRow struct {
+	Seat   Seat
+	Round  int
+	Done   bool
+	Score  int
+	Grid   *string
+	Words  []play.Word
+	PlayID string
+}
+
+func loadPlays(ctx context.Context, q pgx.Tx, matchID string, m *matchRow) ([]playRow, error) {
+	rows, err := q.Query(ctx, `SELECT p.id::text, p.user_id::text, r.round_no, p.status = 'done', p.score, p.grid, p.words
+		FROM round_plays p JOIN rounds r ON r.id = p.round_id WHERE r.match_id = $1`, matchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []playRow
+	for rows.Next() {
+		var (
+			p   playRow
+			uid string
+			wj  []byte
+		)
+		if err := rows.Scan(&p.PlayID, &uid, &p.Round, &p.Done, &p.Score, &p.Grid, &wj); err != nil {
+			return nil, err
+		}
+		p.Seat = m.seat(uid)
+		if err := json.Unmarshal(wj, &p.Words); err != nil {
+			return nil, fmt.Errorf("match: parole del round %s: %w", p.PlayID, err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func loadPlayed(ctx context.Context, tx pgx.Tx, matchID string, m *matchRow) (Played, error) {
+	var p Played
+	plays, err := loadPlays(ctx, tx, matchID, m)
+	for _, r := range plays {
+		if r.Done {
+			p[r.Seat][r.Round-1] = true
+		}
+	}
+	return p, err
+}

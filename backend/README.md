@@ -7,10 +7,12 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | Pacchetto | Cosa fa |
 |---|---|
 | `cmd/api` | Server HTTP; `-migrate` applica le migrazioni ed esce |
+| `cmd/worker` | Job ogni minuto: turni scaduti, round abbandonati |
 | `cmd/plofsim` | Simulatore da riga di comando per provare il motore e tarare la distribuzione delle lettere |
 | `internal/game` | Motore puro, senza I/O: configurazione per lingua, seme, sequenza, griglia a gravità, pose, replay, percorsi, punteggio, unione, risolutore, vincitore del match, confronto parole |
 | `internal/dict` | Normalizzazione (accenti rimossi, solo A-Z), trie compatto, caricamento da elenco |
 | `internal/play` | Round giocato online: stato in Redis, timer lato server, verifica delle parole, riepilogo |
+| `internal/match` | Match 1v1 asincroni: amico o casuale, ordine dei turni, scadenze, chiusura con statistiche e testa a testa, resoconto |
 | `internal/auth` | Accesso Google, JWT, refresh token a rotazione, profilo base, eliminazione account |
 | `internal/server` | Collega i moduli e definisce le rotte |
 | `internal/platform` | Configurazione, database e migrazioni, aiuti HTTP |
@@ -35,6 +37,12 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | POST | `/plays/{id}/place` | `{index, column}` o `{index, auto: true}` |
 | POST | `/plays/{id}/words` | `{words: [{word, path, t_ms}]}` → esito di ciascuna |
 | POST | `/plays/{id}/finish` | Chiude il round: punteggio, parole possibili, migliori mancate |
+| POST | `/matches` | `{lang, mode: friend\|random, opponent? \| opponent_nickname?}` |
+| GET | `/matches?status=active\|finished` | Prima i match in cui tocca a te |
+| GET | `/matches/{id}` | Round, punteggi visibili, turno, scadenza, esito |
+| POST | `/matches/{id}/accept` · `/decline` | Invito di un amico (giocare il proprio turno vale come accettazione) |
+| POST | `/matches/{id}/rounds/{n}/start` | Avvia o riprende il round n; poi si gioca con `/plays/{id}/...` |
+| GET | `/matches/{id}/recap?round=n` | Resoconto affiancato: griglie, parole in comune / solo tue / solo sue, migliore sfuggita |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
 ### Come funziona un round
@@ -50,6 +58,21 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 5. `finish` (anche prima dei 90 s) chiude il round; le parole inviate dopo sono rifiutate.
 
 Il seme resta nello stato in Redis e non compare mai nelle risposte.
+
+### Come funziona un match
+
+- Ordine delle giocate (spec §4.1): A round 1 → B round 1 e 2 → A round 2 e 3 → B round 3.
+  Il server accetta solo la giocata attesa (`NOT_YOUR_TURN` altrimenti).
+- Ogni round ha il suo seme, uguale per i due giocatori. Un round avviato non si può ricominciare:
+  richiamare `start` lo riprende.
+- I punti dell'avversario in un round compaiono solo dopo averlo giocato.
+- **Casuale**: si entra nel match più vecchio della stessa lingua in cui chi l'ha creato ha già giocato
+  il round 1; se non c'è, se ne crea uno e si gioca subito il round 1.
+- **Scadenza**: 48 h per turno. Chi non gioca in tempo perde; un match in cui l'avversario non è mai
+  entrato scade senza vincitore. Un round avviato e non chiuso viene chiuso dal worker dopo 10 minuti
+  con le parole già inviate.
+- **Chiusura**: vince chi vince più round, poi decide la somma dei punti. Nella stessa transazione si
+  aggiornano statistiche per lingua e testa a testa. Al massimo 20 match in corso per giocatore.
 
 ### Accesso e sessioni
 
@@ -93,7 +116,8 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 ## Prossimi passi
 
-- Match asincroni 1v1 con turni e scadenze (`match`), bot, sfida giornaliera (spec §4, §13)
+- Rubini (portafoglio, premi di fine match), rating Glicko-2 per l'abbinamento casuale, notifiche push
+- Bot (spec §4.2) e sfida giornaliera con classifica (spec §4.3)
 - Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)
-- `cmd/worker`, Dockerfile e Docker Compose per la VPS (spec §10.5)
+- Dockerfile e Docker Compose per la VPS (spec §10.5)

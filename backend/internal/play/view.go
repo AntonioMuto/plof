@@ -50,6 +50,9 @@ func (s *Service) view(st *State, b *game.Build, cfg *game.Config, now time.Time
 		ID: st.ID, Lang: st.Lang, Grid: tiles[:], Placements: st.Placements,
 		WordsFound: len(st.Words), ServerTime: now,
 	}
+	if v.Placements == nil {
+		v.Placements = []game.Placement{}
+	}
 	for _, w := range st.Words {
 		v.Score += w.Points
 	}

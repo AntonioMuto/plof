@@ -10,7 +10,7 @@ La specifica completa è in [docs/specifica.md](docs/specifica.md).
 
 | Cartella | Contenuto | Stato |
 |---|---|---|
-| [backend/](backend/) | Server Go: motore di gioco, dizionario, API, accesso, schema del database (spec §10-12) | Fase 1: motore, accesso, round online, schema; con test |
+| [backend/](backend/) | Server Go: motore di gioco, dizionario, API, accesso, schema del database (spec §10-12) | Motore, accesso, round online, match 1v1, schema; con test |
 | [android/](android/) | App Kotlin/Compose (spec §10.1) | Struttura e icona dell'app |
 | [design/](design/) | Logo, icone, sorgenti del disegno e script per rigenerarli | Pronto |
 | [docs/](docs/) | Specifica di progetto | v0.5 |

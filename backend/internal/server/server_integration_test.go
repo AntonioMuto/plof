@@ -28,8 +28,10 @@ import (
 
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
+	"github.com/AntonioMuto/plof/backend/internal/match"
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/db"
+	"github.com/AntonioMuto/plof/backend/internal/play"
 	"github.com/AntonioMuto/plof/backend/migrations"
 )
 
@@ -62,8 +64,11 @@ var testDict = dict.FromWords(strings.Fields(`
 	lati dito dita data date dati dado dadi`)...)
 
 type api struct {
-	t   *testing.T
-	srv *httptest.Server
+	t    *testing.T
+	srv  *httptest.Server
+	svc  *Server
+	pool *pgxpool.Pool
+	mr   *miniredis.Miniredis
 }
 
 func (a *api) do(method, path, token string, body any) (int, map[string]any) {
@@ -97,6 +102,9 @@ func (a *api) expect(wantStatus int, method, path, token string, body any) map[s
 	return out
 }
 
+// realCountdown mantiene i 3 s di conto alla rovescia (solo il test dell'allenamento lo verifica).
+var realCountdown bool
+
 func setup(t *testing.T) *api {
 	ctx := context.Background()
 	pool, err := db.Open(ctx, dbURL)
@@ -112,17 +120,22 @@ func setup(t *testing.T) *api {
 		Env: "dev", JWTSecret: []byte("test-secret-test-secret-test-secret!"),
 		AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour,
 	}
-	h, err := New(Deps{
+	srvs, err := New(Deps{
 		Config: cfg, Pool: pool, Redis: rdb,
 		Configs: map[game.Lang]*game.Config{game.Italian: game.ItalianConfig()},
 		Dicts:   map[game.Lang]*dict.Trie{game.Italian: testDict},
+		Tune: func(p *play.Service, _ *match.Service) {
+			if !realCountdown {
+				p.Countdown = 0 // niente attesa prima dell'unione: i match hanno molti round
+			}
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(h)
+	srv := httptest.NewServer(srvs.Handler)
 	t.Cleanup(srv.Close)
-	return &api{t: t, srv: srv}
+	return &api{t: t, srv: srv, svc: srvs, pool: pool, mr: mr}
 }
 
 // resetSchema porta lo schema a zero e di nuovo all'ultima versione: verifica anche le
@@ -220,6 +233,8 @@ func TestAccountAPI(t *testing.T) {
 }
 
 func TestPracticeRoundAPI(t *testing.T) {
+	realCountdown = true
+	defer func() { realCountdown = false }()
 	a := setup(t)
 	tok, _, _ := login(a, "carla", 201)
 	other, _, _ := login(a, "dario", 201)

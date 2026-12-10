@@ -2,7 +2,10 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -13,10 +16,18 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/auth"
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
+	"github.com/AntonioMuto/plof/backend/internal/match"
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/httpx"
 	"github.com/AntonioMuto/plof/backend/internal/play"
 )
+
+// Server raccoglie il gestore HTTP e i servizi (il worker e i test li usano direttamente).
+type Server struct {
+	Handler http.Handler
+	Play    *play.Service
+	Match   *match.Service
+}
 
 // Deps sono le dipendenze del server.
 type Deps struct {
@@ -26,10 +37,12 @@ type Deps struct {
 	Google  auth.GoogleVerifier // nil: accesso Google non disponibile
 	Configs map[game.Lang]*game.Config
 	Dicts   map[game.Lang]*dict.Trie // una lingua senza dizionario non è giocabile
+	// Tune, se presente, regola i servizi prima dell'uso (es. nei test: niente conto alla rovescia).
+	Tune func(*play.Service, *match.Service)
 }
 
-// New costruisce il gestore HTTP.
-func New(d Deps) (http.Handler, error) {
+// New costruisce il server.
+func New(d Deps) (*Server, error) {
 	tokens, err := auth.NewTokens(d.Config.JWTSecret, d.Config.AccessTTL)
 	if err != nil {
 		return nil, err
@@ -38,7 +51,13 @@ func New(d Deps) (http.Handler, error) {
 		Store: auth.NewStore(d.Pool), Tokens: tokens, Google: d.Google,
 		RefreshTTL: d.Config.RefreshTTL, Dev: d.Config.Dev(),
 	}
-	playH := &play.Handlers{Service: play.NewService(play.NewRedisStore(d.Redis, 2*time.Hour), d.Configs, d.Dicts)}
+	playSvc := play.NewService(play.NewRedisStore(d.Redis, 2*time.Hour), d.Configs, d.Dicts)
+	matchSvc := match.NewService(d.Pool, playSvc, d.Configs, d.Dicts)
+	if d.Tune != nil {
+		d.Tune(playSvc, matchSvc)
+	}
+	playH := &play.Handlers{Service: playSvc}
+	matchH := &match.Handlers{Service: matchSvc}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(20*time.Second))
@@ -55,11 +74,37 @@ func New(d Deps) (http.Handler, error) {
 			r.Use(tokens.Middleware)
 			authH.Routes(r)
 			playH.Routes(r)
+			matchH.Routes(r)
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, http.StatusNotFound, httpx.ErrNotFound) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusMethodNotAllowed, httpx.E(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed"))
 	})
-	return r, nil
+	return &Server{Handler: r, Play: playSvc, Match: matchSvc}, nil
+}
+
+// LoadGameData restituisce configurazioni e dizionari delle lingue. Una lingua senza elenco di
+// parole resta senza dizionario, quindi non giocabile.
+func LoadGameData(cfg *config.Config) (map[game.Lang]*game.Config, map[game.Lang]*dict.Trie, error) {
+	configs := map[game.Lang]*game.Config{game.Italian: game.ItalianConfig(), game.English: game.EnglishConfig()}
+	dicts := map[game.Lang]*dict.Trie{}
+	for lang, path := range map[game.Lang]string{game.Italian: cfg.DictIT, game.English: cfg.DictEN} {
+		if path == "" {
+			slog.Warn("dizionario non configurato: lingua non giocabile", "lang", lang)
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("dizionario %s: %w", lang, err)
+		}
+		d, _, err := dict.Load(f, dict.LoadOptions{MinLen: configs[lang].MinWordLetters})
+		f.Close()
+		if err != nil {
+			return nil, nil, fmt.Errorf("dizionario %s: %w", lang, err)
+		}
+		dicts[lang] = d
+		slog.Info("dizionario caricato", "lang", lang, "words", d.Len())
+	}
+	return configs, dicts, nil
 }

@@ -22,8 +22,6 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/AntonioMuto/plof/backend/internal/auth"
-	"github.com/AntonioMuto/plof/backend/internal/dict"
-	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/db"
 	"github.com/AntonioMuto/plof/backend/internal/server"
@@ -112,29 +110,13 @@ func newHandler(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, rdb
 			return nil, err
 		}
 	}
-	configs := map[game.Lang]*game.Config{game.Italian: game.ItalianConfig(), game.English: game.EnglishConfig()}
-	dicts := map[game.Lang]*dict.Trie{}
-	for lang, path := range map[game.Lang]string{game.Italian: cfg.DictIT, game.English: cfg.DictEN} {
-		if path == "" {
-			slog.Warn("dizionario non configurato: lingua non giocabile", "lang", lang)
-			continue
-		}
-		d, err := loadDict(path, configs[lang].MinWordLetters)
-		if err != nil {
-			return nil, err
-		}
-		dicts[lang] = d
-		slog.Info("dizionario caricato", "lang", lang, "words", d.Len())
-	}
-	return server.New(server.Deps{Config: cfg, Pool: pool, Redis: rdb, Google: google, Configs: configs, Dicts: dicts})
-}
-
-func loadDict(path string, minLen int) (*dict.Trie, error) {
-	f, err := os.Open(path)
+	configs, dicts, err := server.LoadGameData(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("dizionario: %w", err)
+		return nil, err
 	}
-	defer f.Close()
-	d, _, err := dict.Load(f, dict.LoadOptions{MinLen: minLen})
-	return d, err
+	srv, err := server.New(server.Deps{Config: cfg, Pool: pool, Redis: rdb, Google: google, Configs: configs, Dicts: dicts})
+	if err != nil {
+		return nil, err
+	}
+	return srv.Handler, nil
 }

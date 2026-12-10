@@ -31,6 +31,7 @@ var (
 type State struct {
 	ID        string    `json:"id"`
 	UserID    string    `json:"user_id"`
+	Kind      string    `json:"kind"`
 	Lang      game.Lang `json:"lang"`
 	Seed      string    `json:"seed"`
 	StartedAt time.Time `json:"started_at"`
@@ -60,6 +61,7 @@ type Service struct {
 	configs map[game.Lang]*game.Config
 	dicts   map[game.Lang]*dict.Trie
 	now     func() time.Time
+	hooks   map[string]FinishHook
 
 	// Countdown tra l'ultima tessera e l'inizio dell'unione (spec §3.2).
 	Countdown time.Duration
@@ -81,19 +83,50 @@ func NewService(store Store, configs map[game.Lang]*game.Config, dicts map[game.
 	}
 }
 
+// Tipi di round.
+const (
+	KindPractice = "practice"
+	KindMatch    = "match"
+)
+
+// FinishHook viene chiamato quando un round si chiude. Può essere chiamato più volte per lo
+// stesso round (Finish è ripetibile): deve essere idempotente.
+type FinishHook func(ctx context.Context, st *State, res *Result) error
+
+// OnFinish registra l'azione da eseguire alla chiusura dei round di un certo tipo.
+func (s *Service) OnFinish(kind string, h FinishHook) {
+	if s.hooks == nil {
+		s.hooks = map[string]FinishHook{}
+	}
+	s.hooks[kind] = h
+}
+
 // Start avvia un round di allenamento online.
 func (s *Service) Start(ctx context.Context, userID string, lang game.Lang) (*View, error) {
-	cfg, d := s.configs[lang], s.dicts[lang]
-	if cfg == nil || d == nil {
-		return nil, ErrLangUnavailable
-	}
 	seed, err := game.NewSeed()
 	if err != nil {
 		return nil, err
 	}
+	return s.StartRound(ctx, userID, lang, StartOptions{ID: newID(), Seed: seed, Kind: KindPractice})
+}
+
+// StartOptions descrive un round avviato da un altro modulo (match, sfida giornaliera).
+type StartOptions struct {
+	ID   string    // identificativo del round giocato (round_plays.id per i match)
+	Seed game.Seed // seme del round: uguale per i due sfidanti
+	Kind string
+}
+
+// StartRound avvia un round con seme e identificativo dati.
+func (s *Service) StartRound(ctx context.Context, userID string, lang game.Lang, opt StartOptions) (*View, error) {
+	cfg, d := s.configs[lang], s.dicts[lang]
+	if cfg == nil || d == nil {
+		return nil, ErrLangUnavailable
+	}
+	seed := opt.Seed
 	now := s.now()
 	st := &State{
-		ID: newID(), UserID: userID, Lang: lang, Seed: seed.Hex(), StartedAt: now,
+		ID: opt.ID, UserID: userID, Kind: opt.Kind, Lang: lang, Seed: seed.Hex(), StartedAt: now,
 		CurrentSince: []time.Time{now},
 	}
 	b, err := game.NewBuild(seed, cfg)
@@ -225,7 +258,7 @@ type Result struct {
 // più volte: dopo la prima restituisce lo stesso risultato.
 func (s *Service) Finish(ctx context.Context, userID, id string) (*Result, error) {
 	var res *Result
-	_, err := s.update(ctx, userID, id, func(st *State, b *game.Build, cfg *game.Config, now time.Time) error {
+	st, err := s.update(ctx, userID, id, func(st *State, b *game.Build, cfg *game.Config, now time.Time) error {
 		if !b.Done() {
 			return ErrNotLinking
 		}
@@ -249,7 +282,15 @@ func (s *Service) Finish(ctx context.Context, userID, id string) (*Result, error
 		res.Grid = tiles[:]
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	if h := s.hooks[st.Kind]; h != nil {
+		if err := h(ctx, st, res); err != nil {
+			return nil, fmt.Errorf("play: chiusura del round %s: %w", st.ID, err)
+		}
+	}
+	return res, nil
 }
 
 // ---------------------------------------------------------------- interni
