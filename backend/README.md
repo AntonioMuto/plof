@@ -7,12 +7,14 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | Pacchetto | Cosa fa |
 |---|---|
 | `cmd/api` | Server HTTP; `-migrate` applica le migrazioni ed esce |
-| `cmd/worker` | Job ogni minuto: turni scaduti, round abbandonati |
+| `cmd/worker` | Job ogni minuto: turni scaduti, round abbandonati, chiusura e premi della sfida giornaliera |
 | `cmd/plofsim` | Simulatore da riga di comando per provare il motore e tarare la distribuzione delle lettere |
 | `internal/game` | Motore puro, senza I/O: configurazione per lingua, seme, sequenza, griglia a gravità, pose, replay, percorsi, punteggio, unione, risolutore, vincitore del match, confronto parole |
 | `internal/dict` | Normalizzazione (accenti rimossi, solo A-Z), trie compatto, caricamento da elenco |
 | `internal/play` | Round giocato online: stato in Redis, timer lato server, verifica delle parole, riepilogo |
 | `internal/match` | Match 1v1 asincroni: amico o casuale, ordine dei turni, scadenze, chiusura con statistiche e testa a testa, resoconto |
+| `internal/daily` | Sfida giornaliera: seme del giorno, un tentativo, classifica generale e amici, serie, chiusura con premi, archivio |
+| `internal/anticheat` | Controlli statistici sui risultati (copertura, ritmo, intervalli) prima dei premi |
 | `internal/wallet` | Rubini: saldo, registro dei movimenti idempotente, escrow delle poste, bonus giornaliero |
 | `internal/auth` | Accesso Google, JWT, refresh token a rotazione, profilo base, eliminazione account |
 | `internal/server` | Collega i moduli e definisce le rotte |
@@ -47,6 +49,11 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/me/wallet` | `{rubies, locked}` |
 | GET | `/me/wallet/history?cursor=` | Movimenti, 50 per pagina |
 | POST | `/rewards/login` | Bonus giornaliero (50), una volta al giorno UTC |
+| GET | `/daily?lang=` | Stato di oggi: giocata, in corso, punti, posizione, partecipanti, chiusura, serie, premi |
+| POST | `/daily/start` | `{lang}`: avvia o riprende il round di oggi (uno solo); poi `/plays/{id}/...` |
+| GET | `/daily/{day}/leaderboard?lang=&scope=all\|friends&offset=` | 50 righe per pagina più la propria riga; `{day}` è `AAAA-MM-GG` o `today` |
+| GET | `/daily/{day}/recap/vs-top?lang=` | Tu contro il 1°: griglie e parole affiancate (solo dopo aver giocato) |
+| POST | `/daily/{day}/replay` | `{lang}`: rigioca un giorno passato come allenamento |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
 ### Come funziona un round
@@ -93,6 +100,19 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   tornano indietro, chi abbandona perde la posta. Una Sfida senza avversario per 48 ore viene annullata
   e la posta restituita.
 
+### Sfida giornaliera (spec §4.3)
+
+- Il seme del giorno è casuale e salvato in `daily_challenges` al primo avvio: uguale per tutti, non
+  ricavabile dalla data. Il giorno cambia a mezzanotte UTC (fuso ancora da decidere, §19.2).
+- Un solo tentativo per lingua (indice unico su `round_plays`); se lo stato in Redis si perde, il
+  tentativo vale 0. Classifica: punti, poi parola più lunga, poi chi ha finito prima.
+- Serie: +10 rubini per giorno consecutivo giocato, fino a +100; una sola volta al giorno anche
+  giocando in due lingue.
+- Chiusura (worker, 10 minuti dopo mezzanotte): chiude i round rimasti aperti, ricontrolla con
+  l'anti-cheat i primi 50 (copertura sospetta delle parole possibili, ritmo, intervalli troppo
+  brevi), esclude i sospetti e paga: 1000 / 600 / 400, primo 10% 100, partecipazione 30.
+  Idempotente come tutto il registro dei rubini.
+
 ### Accesso e sessioni
 
 - Access token JWT HS256 da 15 minuti; refresh token casuale da 30 giorni, salvato solo come hash.
@@ -136,7 +156,7 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 ## Prossimi passi
 
 - Rating Glicko-2 per l'abbinamento casuale, notifiche push, negozio e inventario (spec §6.4, §7)
-- Bot (spec §4.2) e sfida giornaliera con classifica (spec §4.3)
+- Bot (spec §4.2); cornice "Campione del giorno" e notifiche della sfida giornaliera
 - Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)
 - Dockerfile e Docker Compose per la VPS (spec §10.5)

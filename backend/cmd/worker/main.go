@@ -71,6 +71,11 @@ func run() error {
 		} else if n > 0 {
 			slog.Info("match scaduti", "n", n)
 		}
+		if n, err := srv.Daily.Close(ctx); err != nil {
+			slog.Error("chiusura sfida giornaliera", "err", err)
+		} else if n > 0 {
+			slog.Info("sfide giornaliere chiuse", "n", n)
+		}
 		select {
 		case <-ctx.Done():
 			slog.Info("worker fermato")

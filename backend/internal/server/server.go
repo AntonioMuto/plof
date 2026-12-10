@@ -16,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/AntonioMuto/plof/backend/internal/auth"
+	"github.com/AntonioMuto/plof/backend/internal/daily"
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/match"
@@ -31,6 +32,7 @@ type Server struct {
 	Play    *play.Service
 	Match   *match.Service
 	Wallet  *wallet.Service
+	Daily   *daily.Service
 }
 
 // Deps sono le dipendenze del server.
@@ -63,7 +65,9 @@ func New(d Deps) (*Server, error) {
 	}
 	playSvc := play.NewService(play.NewRedisStore(d.Redis, 2*time.Hour), d.Configs, d.Dicts)
 	matchSvc := match.NewService(d.Pool, playSvc, d.Configs, d.Dicts)
+	dailySvc := daily.NewService(d.Pool, playSvc, d.Configs, d.Dicts)
 	playH := &play.Handlers{Service: playSvc}
+	dailyH := &daily.Handlers{Service: dailySvc}
 	matchH := &match.Handlers{Service: matchSvc}
 	walletH := &wallet.Handlers{Service: walletSvc}
 
@@ -84,13 +88,14 @@ func New(d Deps) (*Server, error) {
 			playH.Routes(r)
 			matchH.Routes(r)
 			walletH.Routes(r)
+			dailyH.Routes(r)
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, http.StatusNotFound, httpx.ErrNotFound) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusMethodNotAllowed, httpx.E(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed"))
 	})
-	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc}
+	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc, Daily: dailySvc}
 	if d.Tune != nil {
 		d.Tune(srv)
 	}

@@ -25,6 +25,8 @@ const (
 	ReasonMatchWin   = "match_win"
 	ReasonMatchLoss  = "match_loss"
 	ReasonMatchDraw  = "match_draw"
+	ReasonStreak     = "daily_streak" // bonus serie di giorni consecutivi
+	ReasonDailyPrize = "daily_prize"  // premio di fine giornata
 )
 
 // Rewards sono i premi in rubini (spec §6.2). Valori iniziali da tarare dopo la beta.
