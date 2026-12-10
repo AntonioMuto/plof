@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
 // Errori del servizio; gli handler li traducono in codici per il client.
@@ -30,7 +32,28 @@ var (
 	ErrClosed           = errors.New("match: il match è chiuso")
 	ErrNotInvited       = errors.New("match: nessun invito da accettare")
 	ErrRecapUnavailable = errors.New("match: resoconto non ancora disponibile")
+	ErrStakeInvalid     = errors.New("match: posta non valida")
+	ErrNotEligible      = errors.New("match: requisiti per la Sfida a rubini non soddisfatti")
+	ErrInsufficient     = errors.New("match: rubini insufficienti per la posta")
 )
+
+// RubiesRules sono le regole della Sfida a rubini (spec §6.3).
+type RubiesRules struct {
+	Stakes        []int64       // fasce di posta ammesse
+	MinAccountAge time.Duration // anzianità minima dell'account
+	MinRounds     int           // round giocati minimi
+	MinAge        int           // età minima: sotto non si gioca (spec ACC-09)
+	FeePercent    int64         // commissione sul piatto: i rubini escono dal sistema
+	RepeatWindow  time.Duration // niente due Sfide a rubini tra gli stessi giocatori in questo periodo
+}
+
+// DefaultRubiesRules restituisce i valori della spec.
+func DefaultRubiesRules() RubiesRules {
+	return RubiesRules{
+		Stakes: []int64{50, 100, 250, 500}, MinAccountAge: 7 * 24 * time.Hour, MinRounds: 20,
+		MinAge: 18, FeePercent: 10, RepeatWindow: 24 * time.Hour,
+	}
+}
 
 // Service gestisce i match.
 type Service struct {
@@ -43,6 +66,8 @@ type Service struct {
 	TurnTimeout time.Duration // 48 h (spec §4.1)
 	MaxActive   int           // match in corso per giocatore (spec §4.1: 20)
 	StaleAfter  time.Duration // un round avviato e mai chiuso viene chiuso d'ufficio dopo questo tempo
+	Rewards     wallet.Rewards
+	Rubies      RubiesRules
 }
 
 // NewService crea il servizio e si registra per la chiusura dei round dei match.
@@ -50,6 +75,7 @@ func NewService(pool *pgxpool.Pool, ps *play.Service, configs map[game.Lang]*gam
 	s := &Service{
 		pool: pool, play: ps, configs: configs, dicts: dicts, now: time.Now,
 		TurnTimeout: 48 * time.Hour, MaxActive: 20, StaleAfter: 10 * time.Minute,
+		Rewards: wallet.DefaultRewards(), Rubies: DefaultRubiesRules(),
 	}
 	ps.OnFinish(play.KindMatch, s.onPlayFinished)
 	return s
@@ -58,10 +84,11 @@ func NewService(pool *pgxpool.Pool, ps *play.Service, configs map[game.Lang]*gam
 // CreateRequest è la richiesta di un nuovo match.
 type CreateRequest struct {
 	Lang             game.Lang `json:"lang"`
-	Mode             string    `json:"mode"`    // friend, random (bot e rubies in arrivo)
+	Mode             string    `json:"mode"`    // friend, random, rubies (bot in arrivo)
 	Variant          string    `json:"variant"` // classic (crazy in arrivo)
 	Opponent         string    `json:"opponent"`
 	OpponentNickname string    `json:"opponent_nickname"`
+	Stake            int64     `json:"stake"` // solo mode=rubies
 }
 
 // Create crea un match. Con mode=random si entra in un match in attesa di avversario, se ce
@@ -73,7 +100,17 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateRequest) 
 	if req.Variant != "" && req.Variant != "classic" {
 		return nil, ErrModeUnavailable
 	}
-	if req.Mode != "friend" && req.Mode != "random" {
+	switch req.Mode {
+	case "friend", "random":
+		req.Stake = 0
+	case "rubies":
+		if !slices.Contains(s.Rubies.Stakes, req.Stake) {
+			return nil, ErrStakeInvalid
+		}
+		if req.Opponent != "" || req.OpponentNickname != "" {
+			return nil, ErrOpponentInvalid // solo avversari casuali, mai amici (spec §6.3)
+		}
+	default:
 		return nil, ErrModeUnavailable
 	}
 	var id string
@@ -90,13 +127,21 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateRequest) 
 		if active >= s.MaxActive {
 			return ErrTooManyMatches
 		}
-		if req.Mode == "random" {
-			joined, err := s.joinRandom(ctx, tx, userID, req.Lang)
+		if req.Mode == "rubies" {
+			if err := s.checkEligible(ctx, tx, userID); err != nil {
+				return err
+			}
+		}
+		if req.Mode == "random" || req.Mode == "rubies" {
+			joined, err := s.joinRandom(ctx, tx, userID, req)
 			if err != nil || joined != "" {
 				id = joined
 				return err
 			}
-			return s.insert(ctx, tx, &id, userID, nil, req)
+			if err := s.insert(ctx, tx, &id, userID, nil, req); err != nil {
+				return err
+			}
+			return s.lockStake(ctx, tx, id, userID, req.Stake)
 		}
 		opp, err := s.resolveOpponent(ctx, tx, userID, req)
 		if err != nil {
@@ -111,9 +156,9 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateRequest) 
 }
 
 func (s *Service) insert(ctx context.Context, tx pgx.Tx, id *string, userID string, opponent *string, req CreateRequest) error {
-	if err := tx.QueryRow(ctx, `INSERT INTO matches (lang, mode, variant, player_a, player_b, status)
-		VALUES ($1, $2, 'classic', $3, $4, 'pending') RETURNING id::text`,
-		req.Lang, req.Mode, userID, opponent).Scan(id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO matches (lang, mode, variant, player_a, player_b, status, stake)
+		VALUES ($1, $2, 'classic', $3, $4, 'pending', $5) RETURNING id::text`,
+		req.Lang, req.Mode, userID, opponent, req.Stake).Scan(id); err != nil {
 		return err
 	}
 	for n := 1; n <= Rounds; n++ {
@@ -163,22 +208,30 @@ func (s *Service) resolveOpponent(ctx context.Context, tx pgx.Tx, userID string,
 	return opp, nil
 }
 
-// joinRandom cerca un match casuale in attesa di avversario, nella stessa lingua, in cui chi
-// l'ha creato ha già giocato il round 1 (così chi entra può giocare subito).
-// TODO: preferire avversari di livello simile quando ci sarà il rating Glicko-2 (spec §4).
-func (s *Service) joinRandom(ctx context.Context, tx pgx.Tx, userID string, lang game.Lang) (string, error) {
+// joinRandom cerca un match in attesa di avversario, con la stessa modalità, lingua e posta, in cui
+// chi l'ha creato ha già giocato il round 1 (così chi entra può giocare subito).
+// Nella Sfida a rubini esclude anche gli amici e chi si è già sfidato nelle ultime 24 ore (spec §6.3).
+// TODO: preferire avversari di livello simile quando ci sarà il rating Glicko-2 (spec §4);
+// escludere stesso dispositivo e stessa rete quando ci saranno quei dati.
+func (s *Service) joinRandom(ctx context.Context, tx pgx.Tx, userID string, req CreateRequest) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `
 		SELECT m.id::text FROM matches m
-		WHERE m.mode = 'random' AND m.lang = $1 AND m.status = 'pending' AND m.player_b IS NULL
+		WHERE m.mode = $3 AND m.lang = $1 AND m.stake = $4 AND m.status = 'pending' AND m.player_b IS NULL
 		  AND m.player_a <> $2
 		  AND EXISTS (SELECT 1 FROM round_plays p JOIN rounds r ON r.id = p.round_id
 		              WHERE r.match_id = m.id AND r.round_no = 1 AND p.user_id = m.player_a AND p.status = 'done')
 		  AND NOT EXISTS (SELECT 1 FROM blocks b
 		              WHERE (b.user_id = m.player_a AND b.blocked_id = $2) OR (b.user_id = $2 AND b.blocked_id = m.player_a))
+		  AND ($3 <> 'rubies' OR (
+		      NOT EXISTS (SELECT 1 FROM friends f
+		              WHERE (f.user_id = m.player_a AND f.friend_id = $2) OR (f.user_id = $2 AND f.friend_id = m.player_a))
+		      AND NOT EXISTS (SELECT 1 FROM matches x
+		              WHERE x.mode = 'rubies' AND x.created_at > $5
+		                AND ((x.player_a = m.player_a AND x.player_b = $2) OR (x.player_a = $2 AND x.player_b = m.player_a)))))
 		ORDER BY m.created_at
 		LIMIT 1
-		FOR UPDATE OF m SKIP LOCKED`, lang, userID).Scan(&id)
+		FOR UPDATE OF m SKIP LOCKED`, req.Lang, userID, req.Mode, req.Stake, s.now().Add(-s.Rubies.RepeatWindow)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -188,7 +241,48 @@ func (s *Service) joinRandom(ctx context.Context, tx pgx.Tx, userID string, lang
 	if _, err := tx.Exec(ctx, `UPDATE matches SET player_b = $2, status = 'active' WHERE id = $1`, id, userID); err != nil {
 		return "", err
 	}
+	if err := s.lockStake(ctx, tx, id, userID, req.Stake); err != nil {
+		return "", err
+	}
 	return id, s.advance(ctx, tx, id)
+}
+
+// checkEligible applica i requisiti della Sfida a rubini (spec §6.3, ACC-09).
+func (s *Service) checkEligible(ctx context.Context, tx pgx.Tx, userID string) error {
+	var (
+		birth   *int
+		created time.Time
+		rounds  int
+	)
+	if err := tx.QueryRow(ctx, `SELECT birth_year, created_at,
+		(SELECT count(*) FROM round_plays WHERE user_id = $1 AND status = 'done') FROM users WHERE id = $1`,
+		userID).Scan(&birth, &created, &rounds); err != nil {
+		return err
+	}
+	now := s.now()
+	switch {
+	case birth == nil:
+		return fmt.Errorf("%w: età non dichiarata", ErrNotEligible)
+	// prudente: senza la data esatta, si è certi della maggiore età solo dall'anno successivo
+	case now.Year()-*birth-1 < s.Rubies.MinAge:
+		return fmt.Errorf("%w: età", ErrNotEligible)
+	case now.Sub(created) < s.Rubies.MinAccountAge:
+		return fmt.Errorf("%w: account troppo recente", ErrNotEligible)
+	case rounds < s.Rubies.MinRounds:
+		return fmt.Errorf("%w: round giocati insufficienti", ErrNotEligible)
+	}
+	return nil
+}
+
+func (s *Service) lockStake(ctx context.Context, tx pgx.Tx, matchID, userID string, stake int64) error {
+	if stake == 0 {
+		return nil
+	}
+	_, err := wallet.Lock(ctx, tx, userID, stake, matchID, "stake:"+matchID+":"+userID)
+	if errors.Is(err, wallet.ErrInsufficient) {
+		return ErrInsufficient
+	}
+	return err
 }
 
 // Accept accetta l'invito di un amico.
@@ -387,6 +481,7 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID string) error 
 
 type matchRow struct {
 	ID, Lang, Mode, Variant, Status string
+	Stake                           int64
 	PlayerA                         string
 	PlayerB                         *string
 	Winner                          *string
@@ -413,12 +508,12 @@ func (m *matchRow) player(s Seat) string {
 	return *m.PlayerB
 }
 
-const matchCols = `id::text, lang, mode, variant, status, player_a::text, player_b::text, winner::text,
+const matchCols = `id::text, lang, mode, variant, status, stake, player_a::text, player_b::text, winner::text,
 	rounds_a, rounds_b, created_at, finished_at`
 
 func scanMatch(row pgx.Row) (*matchRow, error) {
 	var m matchRow
-	err := row.Scan(&m.ID, &m.Lang, &m.Mode, &m.Variant, &m.Status, &m.PlayerA, &m.PlayerB, &m.Winner,
+	err := row.Scan(&m.ID, &m.Lang, &m.Mode, &m.Variant, &m.Status, &m.Stake, &m.PlayerA, &m.PlayerB, &m.Winner,
 		&m.RoundsA, &m.RoundsB, &m.CreatedAt, &m.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

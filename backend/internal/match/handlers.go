@@ -130,6 +130,9 @@ func apiErr(err error) error {
 		{ErrClosed, http.StatusConflict, "MATCH_CLOSED"},
 		{ErrNotInvited, http.StatusConflict, "NOT_INVITED"},
 		{ErrRecapUnavailable, http.StatusConflict, "RECAP_UNAVAILABLE"},
+		{ErrStakeInvalid, http.StatusBadRequest, "STAKE_INVALID"},
+		{ErrNotEligible, http.StatusForbidden, "RUBIES_NOT_ELIGIBLE"},
+		{ErrInsufficient, http.StatusConflict, "RUBIES_INSUFFICIENT"},
 	} {
 		if errors.Is(err, m.err) {
 			return httpx.E(m.status, m.code, "%v", err)

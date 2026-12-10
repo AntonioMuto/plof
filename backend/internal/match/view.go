@@ -35,6 +35,7 @@ type View struct {
 	Lang     string      `json:"lang"`
 	Mode     string      `json:"mode"`
 	Variant  string      `json:"variant"`
+	Stake    int64       `json:"stake,omitempty"` // posta della Sfida a rubini
 	Status   string      `json:"status"`
 	You      Player      `json:"you"`
 	Opponent *Player     `json:"opponent"` // nil: si cerca ancora un avversario
@@ -49,6 +50,7 @@ type View struct {
 	RoundsWon  int        `json:"rounds_won"`
 	RoundsLost int        `json:"rounds_lost"`
 	Result     *string    `json:"result,omitempty"` // win, loss, draw
+	Rubies     *int64     `json:"rubies,omitempty"` // rubini guadagnati con il match (per l'animazione del resoconto)
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
@@ -127,7 +129,7 @@ func (s *Service) List(ctx context.Context, userID string, f ListFilter) ([]*Vie
 func (s *Service) view(ctx context.Context, tx pgx.Tx, m *matchRow, userID string) (*View, error) {
 	me := m.seat(userID)
 	v := &View{
-		ID: m.ID, Lang: m.Lang, Mode: m.Mode, Variant: m.Variant, Status: m.Status,
+		ID: m.ID, Lang: m.Lang, Mode: m.Mode, Variant: m.Variant, Status: m.Status, Stake: m.Stake,
 		CreatedAt: m.CreatedAt, FinishedAt: m.FinishedAt,
 	}
 	you, err := loadPlayer(ctx, tx, userID)
@@ -197,6 +199,25 @@ func (s *Service) view(ctx context.Context, tx pgx.Tx, m *matchRow, userID strin
 			}
 		}
 		v.Result = &r
+		if m.Stake > 0 {
+			// Sfida a rubini: variazione netta rispetto alla posta
+			var net int64
+			switch r {
+			case "win":
+				net = m.potPayout(s.Rubies.FeePercent) - m.Stake
+			case "loss":
+				net = -m.Stake
+			}
+			v.Rubies = &net
+		} else {
+			var amount int64
+			err := tx.QueryRow(ctx, `SELECT amount FROM wallet_tx WHERE idempotency_key = $1`, rewardKey(m.ID, userID)).Scan(&amount)
+			if err == nil {
+				v.Rubies = &amount
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
+			}
+		}
 	}
 	return v, nil
 }

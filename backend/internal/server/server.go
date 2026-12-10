@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/httpx"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
 // Server raccoglie il gestore HTTP e i servizi (il worker e i test li usano direttamente).
@@ -27,6 +30,7 @@ type Server struct {
 	Handler http.Handler
 	Play    *play.Service
 	Match   *match.Service
+	Wallet  *wallet.Service
 }
 
 // Deps sono le dipendenze del server.
@@ -38,7 +42,7 @@ type Deps struct {
 	Configs map[game.Lang]*game.Config
 	Dicts   map[game.Lang]*dict.Trie // una lingua senza dizionario non è giocabile
 	// Tune, se presente, regola i servizi prima dell'uso (es. nei test: niente conto alla rovescia).
-	Tune func(*play.Service, *match.Service)
+	Tune func(*Server)
 }
 
 // New costruisce il server.
@@ -47,17 +51,21 @@ func New(d Deps) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	walletSvc := wallet.NewService(d.Pool)
+	users := auth.NewStore(d.Pool)
+	users.OnCreate = func(ctx context.Context, tx pgx.Tx, userID string) error {
+		_, err := wallet.Tx(ctx, tx, userID, walletSvc.Rewards.Welcome, wallet.ReasonWelcome, "", nil, "welcome:"+userID)
+		return err
+	}
 	authH := &auth.Handlers{
-		Store: auth.NewStore(d.Pool), Tokens: tokens, Google: d.Google,
+		Store: users, Tokens: tokens, Google: d.Google,
 		RefreshTTL: d.Config.RefreshTTL, Dev: d.Config.Dev(),
 	}
 	playSvc := play.NewService(play.NewRedisStore(d.Redis, 2*time.Hour), d.Configs, d.Dicts)
 	matchSvc := match.NewService(d.Pool, playSvc, d.Configs, d.Dicts)
-	if d.Tune != nil {
-		d.Tune(playSvc, matchSvc)
-	}
 	playH := &play.Handlers{Service: playSvc}
 	matchH := &match.Handlers{Service: matchSvc}
+	walletH := &wallet.Handlers{Service: walletSvc}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(20*time.Second))
@@ -75,13 +83,18 @@ func New(d Deps) (*Server, error) {
 			authH.Routes(r)
 			playH.Routes(r)
 			matchH.Routes(r)
+			walletH.Routes(r)
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, http.StatusNotFound, httpx.ErrNotFound) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusMethodNotAllowed, httpx.E(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed"))
 	})
-	return &Server{Handler: r, Play: playSvc, Match: matchSvc}, nil
+	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc}
+	if d.Tune != nil {
+		d.Tune(srv)
+	}
+	return srv, nil
 }
 
 // LoadGameData restituisce configurazioni e dizionari delle lingue. Una lingua senza elenco di

@@ -9,11 +9,12 @@ import (
 
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
 // finalize chiude un match completo: vincitore (spec §4.1), statistiche e testa a testa,
 // tutto nella stessa transazione (spec §11).
-// TODO: rubini (spec §6.2), rating Glicko-2 per i match casuali, notifiche push.
+// TODO: rating Glicko-2 per i match casuali, notifiche push.
 func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
 	plays, err := loadPlays(ctx, tx, m.ID, m)
 	if err != nil {
@@ -49,8 +50,90 @@ func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
 			return err
 		}
 	}
-	return addHeadToHead(ctx, tx, m, res.Outcome)
+	if err := addHeadToHead(ctx, tx, m, res.Outcome); err != nil {
+		return err
+	}
+	if m.Stake > 0 {
+		return s.settleStakes(ctx, tx, m, res.Outcome) // nella Sfida a rubini conta solo il piatto
+	}
+	return s.reward(ctx, tx, m, res.Outcome)
 }
+
+// settleStakes regola le poste della Sfida a rubini (spec §6.3): il vincitore prende il piatto
+// meno la commissione; in pareggio, o se l'avversario non è mai entrato, le poste tornano indietro.
+func (s *Service) settleStakes(ctx context.Context, tx pgx.Tx, m *matchRow, o game.Outcome) error {
+	if m.Stake == 0 {
+		return nil
+	}
+	seats := []Seat{SeatA}
+	if m.PlayerB != nil {
+		seats = append(seats, SeatB)
+	}
+	for _, seat := range seats {
+		if err := wallet.Unlock(ctx, tx, m.player(seat), m.Stake); err != nil {
+			return err
+		}
+	}
+	if m.PlayerB == nil || o == game.Draw {
+		for _, seat := range seats {
+			uid := m.player(seat)
+			if _, err := wallet.Tx(ctx, tx, uid, m.Stake, wallet.ReasonStakeRefund, "match", &m.ID,
+				"stake-refund:"+m.ID+":"+uid); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	winner := m.PlayerA
+	if o == game.WinB {
+		winner = *m.PlayerB
+	}
+	_, err := wallet.Tx(ctx, tx, winner, m.potPayout(s.Rubies.FeePercent), wallet.ReasonStakeWin, "match", &m.ID, "stake-win:"+m.ID)
+	return err
+}
+
+// potPayout è quanto riceve il vincitore: il piatto meno la commissione.
+func (m *matchRow) potPayout(feePercent int64) int64 {
+	pot := 2 * m.Stake
+	return pot - pot*feePercent/100
+}
+
+// reward accredita i rubini di fine match (spec §6.2). Solo per i match completati: gli scaduti
+// non danno rubini. Contro lo stesso amico si premiano al massimo FriendMatchesPerDay match al
+// giorno, così due amici non si passano vittorie a vicenda.
+func (s *Service) reward(ctx context.Context, tx pgx.Tx, m *matchRow, o game.Outcome) error {
+	if m.PlayerB == nil {
+		return nil
+	}
+	if m.Mode == "friend" && s.Rewards.FriendMatchesPerDay > 0 {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM wallet_tx t JOIN matches x ON x.id = t.ref_id
+			WHERE t.user_id = $1 AND t.ref_type = 'match' AND t.created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+			  AND x.mode = 'friend' AND ((x.player_a = $1 AND x.player_b = $2) OR (x.player_a = $2 AND x.player_b = $1))`,
+			m.PlayerA, *m.PlayerB).Scan(&n); err != nil {
+			return err
+		}
+		if n >= s.Rewards.FriendMatchesPerDay {
+			return nil
+		}
+	}
+	for _, seat := range []Seat{SeatA, SeatB} {
+		amount, reason := s.Rewards.MatchLoss, wallet.ReasonMatchLoss
+		switch {
+		case o == game.Draw:
+			amount, reason = s.Rewards.MatchDraw, wallet.ReasonMatchDraw
+		case (o == game.WinA) == (seat == SeatA):
+			amount, reason = s.Rewards.MatchWin, wallet.ReasonMatchWin
+		}
+		uid := m.player(seat)
+		if _, err := wallet.Tx(ctx, tx, uid, amount, reason, "match", &m.ID, rewardKey(m.ID, uid)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func rewardKey(matchID, userID string) string { return "match:" + matchID + ":" + userID }
 
 type statDelta struct {
 	wins, losses, draws int
@@ -175,9 +258,11 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 			loser := m.seat(inactive)
 			if m.Status == "pending" {
 				// l'avversario non è mai entrato nel match (invito non accettato o casuale in
-				// attesa): nessun vincitore, nessuna statistica
-				_, err := tx.Exec(ctx, `UPDATE matches SET status = 'expired', finished_at = now() WHERE id = $1`, matchID)
-				return err
+				// attesa): nessun vincitore, nessuna statistica, poste restituite
+				if _, err := tx.Exec(ctx, `UPDATE matches SET status = 'expired', finished_at = now() WHERE id = $1`, matchID); err != nil {
+					return err
+				}
+				return s.settleStakes(ctx, tx, m, game.Draw)
 			}
 			winner := m.player(loser.Other())
 			if _, err := tx.Exec(ctx, `UPDATE matches SET status = 'expired', winner = $2, finished_at = now() WHERE id = $1`,
@@ -200,7 +285,52 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 				}
 			}
 			n++
-			return addHeadToHead(ctx, tx, m, o)
+			if err := addHeadToHead(ctx, tx, m, o); err != nil {
+				return err
+			}
+			// chi abbandona perde la posta, come in una sconfitta; nessun premio negli altri modi
+			return s.settleStakes(ctx, tx, m, o)
+		})
+		if err != nil {
+			return n, err
+		}
+		if done {
+			v, err := s.voidWaiting(ctx)
+			return n + v, err
+		}
+	}
+}
+
+// voidWaiting annulla i match casuali e le Sfide a rubini rimasti senza avversario oltre la
+// scadenza di un turno, restituendo le poste.
+func (s *Service) voidWaiting(ctx context.Context) (int, error) {
+	n := 0
+	for {
+		done := false
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			var id string
+			err := tx.QueryRow(ctx, `SELECT id::text FROM matches
+				WHERE status = 'pending' AND player_b IS NULL AND mode IN ('random', 'rubies') AND created_at < $1
+				ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, s.now().Add(-s.TurnTimeout)).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				done = true
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			m, err := lockMatch(ctx, tx, id, "")
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE matches SET status = 'void', finished_at = now() WHERE id = $1`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, id); err != nil {
+				return err
+			}
+			n++
+			return s.settleStakes(ctx, tx, m, game.Draw)
 		})
 		if err != nil || done {
 			return n, err

@@ -13,6 +13,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | `internal/dict` | Normalizzazione (accenti rimossi, solo A-Z), trie compatto, caricamento da elenco |
 | `internal/play` | Round giocato online: stato in Redis, timer lato server, verifica delle parole, riepilogo |
 | `internal/match` | Match 1v1 asincroni: amico o casuale, ordine dei turni, scadenze, chiusura con statistiche e testa a testa, resoconto |
+| `internal/wallet` | Rubini: saldo, registro dei movimenti idempotente, escrow delle poste, bonus giornaliero |
 | `internal/auth` | Accesso Google, JWT, refresh token a rotazione, profilo base, eliminazione account |
 | `internal/server` | Collega i moduli e definisce le rotte |
 | `internal/platform` | Configurazione, database e migrazioni, aiuti HTTP |
@@ -37,12 +38,15 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | POST | `/plays/{id}/place` | `{index, column}` o `{index, auto: true}` |
 | POST | `/plays/{id}/words` | `{words: [{word, path, t_ms}]}` → esito di ciascuna |
 | POST | `/plays/{id}/finish` | Chiude il round: punteggio, parole possibili, migliori mancate |
-| POST | `/matches` | `{lang, mode: friend\|random, opponent? \| opponent_nickname?}` |
+| POST | `/matches` | `{lang, mode: friend\|random\|rubies, opponent? \| opponent_nickname?, stake?}` |
 | GET | `/matches?status=active\|finished` | Prima i match in cui tocca a te |
 | GET | `/matches/{id}` | Round, punteggi visibili, turno, scadenza, esito |
 | POST | `/matches/{id}/accept` · `/decline` | Invito di un amico (giocare il proprio turno vale come accettazione) |
 | POST | `/matches/{id}/rounds/{n}/start` | Avvia o riprende il round n; poi si gioca con `/plays/{id}/...` |
 | GET | `/matches/{id}/recap?round=n` | Resoconto affiancato: griglie, parole in comune / solo tue / solo sue, migliore sfuggita |
+| GET | `/me/wallet` | `{rubies, locked}` |
+| GET | `/me/wallet/history?cursor=` | Movimenti, 50 per pagina |
+| POST | `/rewards/login` | Bonus giornaliero (50), una volta al giorno UTC |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
 ### Come funziona un round
@@ -73,6 +77,21 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   con le parole già inviate.
 - **Chiusura**: vince chi vince più round, poi decide la somma dei punti. Nella stessa transazione si
   aggiornano statistiche per lingua e testa a testa. Al massimo 20 match in corso per giocatore.
+
+### Rubini (spec §6)
+
+- Ogni movimento passa da `wallet_tx` nella stessa transazione dell'operazione che lo causa, con una
+  chiave di idempotenza (`welcome:<utente>`, `login:<giorno>:<utente>`, `match:<match>:<utente>`...):
+  un job rieseguito o una richiesta ripetuta non paga due volte. Il saldo non può scendere sotto zero.
+- Premi: benvenuto 300, accesso giornaliero 50, vittoria 60, sconfitta 15, pareggio 30 (il pareggio
+  non è nella spec: valore provvisorio). Solo per i match completati, non per gli scaduti; contro lo
+  stesso amico al massimo 5 match premiati al giorno. Il match concluso riporta `rubies` guadagnati.
+- **Sfida a rubini** (`mode: rubies`, posta 50/100/250/500): solo avversari casuali con la stessa
+  posta; esclusi amici e chi si è sfidato nelle ultime 24 ore. Requisiti: età dichiarata e maggiore
+  età certa (anno di nascita + 1), account di almeno 7 giorni, 20 round giocati. Le poste restano
+  bloccate (`locked`) fino alla chiusura: il vincitore prende il piatto meno il 10%, in pareggio
+  tornano indietro, chi abbandona perde la posta. Una Sfida senza avversario per 48 ore viene annullata
+  e la posta restituita.
 
 ### Accesso e sessioni
 
@@ -116,7 +135,7 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 ## Prossimi passi
 
-- Rubini (portafoglio, premi di fine match), rating Glicko-2 per l'abbinamento casuale, notifiche push
+- Rating Glicko-2 per l'abbinamento casuale, notifiche push, negozio e inventario (spec §6.4, §7)
 - Bot (spec §4.2) e sfida giornaliera con classifica (spec §4.3)
 - Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)

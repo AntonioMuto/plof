@@ -28,10 +28,8 @@ import (
 
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
-	"github.com/AntonioMuto/plof/backend/internal/match"
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/db"
-	"github.com/AntonioMuto/plof/backend/internal/play"
 	"github.com/AntonioMuto/plof/backend/migrations"
 )
 
@@ -124,9 +122,9 @@ func setup(t *testing.T) *api {
 		Config: cfg, Pool: pool, Redis: rdb,
 		Configs: map[game.Lang]*game.Config{game.Italian: game.ItalianConfig()},
 		Dicts:   map[game.Lang]*dict.Trie{game.Italian: testDict},
-		Tune: func(p *play.Service, _ *match.Service) {
+		Tune: func(s *Server) {
 			if !realCountdown {
-				p.Countdown = 0 // niente attesa prima dell'unione: i match hanno molti round
+				s.Play.Countdown = 0 // niente attesa prima dell'unione: i match hanno molti round
 			}
 		},
 	})

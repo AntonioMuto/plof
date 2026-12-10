@@ -26,6 +26,7 @@ type User struct {
 	TitleID        *string   `json:"title_id"`
 	ProfilePrivate bool      `json:"profile_private"`
 	CreatedAt      time.Time `json:"created_at"`
+	Rubies         int64     `json:"rubies"`
 }
 
 // Patch sono i campi modificabili dall'utente (nil = invariato).
@@ -47,17 +48,23 @@ var (
 )
 
 // Store salva utenti e refresh token in PostgreSQL.
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+	// OnCreate, se presente, viene eseguita nella transazione che crea un utente
+	// (es. il bonus di benvenuto in rubini). Se fallisce, l'utente non viene creato.
+	OnCreate func(ctx context.Context, tx pgx.Tx, userID string) error
+}
 
 // NewStore crea lo store.
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
-const userCols = `id::text, nickname, avatar_id, birth_year, ui_lang, game_lang, level, xp, title_id, profile_private, created_at`
+const userCols = `id::text, nickname, avatar_id, birth_year, ui_lang, game_lang, level, xp, title_id, profile_private, created_at,
+	coalesce((SELECT coins FROM wallets w WHERE w.user_id = users.id), 0)`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Nickname, &u.AvatarID, &u.BirthYear, &u.UILang, &u.GameLang, &u.Level, &u.XP,
-		&u.TitleID, &u.ProfilePrivate, &u.CreatedAt)
+		&u.TitleID, &u.ProfilePrivate, &u.CreatedAt, &u.Rubies)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrUserNotFound
 	}
@@ -78,14 +85,26 @@ func (s *Store) UserByGoogleSub(ctx context.Context, sub, uiLang string) (u *Use
 			return nil, false, err
 		}
 		nick := fmt.Sprintf("Giocatore%06d", n.Int64())
-		u, err = scanUser(s.pool.QueryRow(ctx,
-			`INSERT INTO users (google_sub, nickname, ui_lang, game_lang) VALUES ($1, $2, $3, $3)
-			 ON CONFLICT (google_sub) DO NOTHING
-			 RETURNING `+userCols, sub, nick, uiLang))
+		var u *User
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			var id string
+			if err := tx.QueryRow(ctx, `INSERT INTO users (google_sub, nickname, ui_lang, game_lang) VALUES ($1, $2, $3, $3)
+				ON CONFLICT (google_sub) DO NOTHING RETURNING id::text`, sub, nick, uiLang).Scan(&id); err != nil {
+				return err
+			}
+			if s.OnCreate != nil {
+				if err := s.OnCreate(ctx, tx, id); err != nil {
+					return err
+				}
+			}
+			var err error
+			u, err = scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1`, id))
+			return err
+		})
 		switch {
 		case err == nil:
 			return u, true, nil
-		case errors.Is(err, ErrUserNotFound):
+		case errors.Is(err, pgx.ErrNoRows):
 			// un'altra richiesta ha creato l'utente nel frattempo
 			u, err = scanUser(s.pool.QueryRow(ctx,
 				`SELECT `+userCols+` FROM users WHERE google_sub = $1 AND deleted_at IS NULL`, sub))
