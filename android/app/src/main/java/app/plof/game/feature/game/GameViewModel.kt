@@ -20,7 +20,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.Instant
+import android.util.Log
+import java.time.OffsetDateTime
+
+/** Che round si gioca: cambia solo come si avvia e dove si va alla fine. */
+sealed interface GameKind {
+    val lang: String
+
+    data class Practice(override val lang: String) : GameKind
+    data class Daily(override val lang: String) : GameKind
+    data class MatchRound(val matchId: String, val round: Int, override val lang: String) : GameKind
+}
 
 enum class Phase { Loading, Building, Countdown, Linking, Finishing, Done, Error }
 
@@ -53,8 +63,9 @@ data class GameUi(
 class GameViewModel(
     private val api: PlofApi,
     private val dictionaries: DictionaryStore,
-    private val lang: String,
+    val kind: GameKind,
 ) : ViewModel() {
+    private val lang = kind.lang
     private val _ui = MutableStateFlow(GameUi())
     val ui: StateFlow<GameUi> = _ui.asStateFlow()
 
@@ -82,8 +93,28 @@ class GameViewModel(
         unconfirmed = 0
         _ui.value = GameUi()
         viewModelScope.launch {
-            runCatching { api.startPractice(lang) }
+            runCatching {
+                when (kind) {
+                    is GameKind.Practice -> api.startPractice(lang)
+                    is GameKind.Daily -> api.dailyStart(lang)
+                    is GameKind.MatchRound -> api.matchRound(kind.matchId, kind.round)
+                }
+            }
                 .onSuccess { playId = it.id; apply(it) }
+                .onFailure(::fail)
+        }
+    }
+
+    /** Dopo un errore: riprende il round già aperto (non ne apre un altro), altrimenti riparte. */
+    fun retry() {
+        if (playId.isEmpty()) return start()
+        _ui.update { it.copy(phase = Phase.Finishing, error = null) }
+        viewModelScope.launch {
+            runCatching { api.play(playId) }
+                .onSuccess { v ->
+                    _ui.update { it.copy(phase = Phase.Building) } // apply decide la fase giusta
+                    apply(v)
+                }
                 .onFailure(::fail)
         }
     }
@@ -205,7 +236,7 @@ class GameViewModel(
     // ------------------------------------------------------------------ stato dal server
 
     private fun apply(v: PlayView) {
-        offset = Instant.parse(v.serverTime).toEpochMilli() - now()
+        offset = instant(v.serverTime) - now()
         val old = _ui.value
         val drops = old.drops.toMutableMap()
         for ((i, t) in v.grid.withIndex()) {
@@ -218,7 +249,7 @@ class GameViewModel(
             "linking" -> Phase.Linking
             else -> Phase.Finishing
         }
-        v.linkStartsAt?.let { linkStartServer = Instant.parse(it).toEpochMilli() }
+        v.linkStartsAt?.let { linkStartServer = instant(it) }
         _ui.update {
             it.copy(
                 phase = phase,
@@ -267,9 +298,12 @@ class GameViewModel(
         }
     }
 
-    private fun local(serverIso: String) = Instant.parse(serverIso).toEpochMilli() - offset
+    private fun local(serverIso: String) = instant(serverIso) - offset
+
+    private fun instant(iso: String) = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
 
     private fun fail(e: Throwable) {
+        Log.w("Plof", "round", e)
         timerJob?.cancel()
         val msg = if (e is ApiException) e.code else "NETWORK"
         _ui.update { it.copy(phase = Phase.Error, error = msg) }
@@ -277,8 +311,8 @@ class GameViewModel(
 
     private fun now() = System.currentTimeMillis()
 
-    class Factory(private val api: PlofApi, private val dictionaries: DictionaryStore, private val lang: String) : ViewModelProvider.Factory {
+    class Factory(private val api: PlofApi, private val dictionaries: DictionaryStore, private val kind: GameKind) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = GameViewModel(api, dictionaries, lang) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = GameViewModel(api, dictionaries, kind) as T
     }
 }

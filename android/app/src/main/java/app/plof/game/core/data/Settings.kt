@@ -1,6 +1,7 @@
 package app.plof.game.core.data
 
 import android.content.Context
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.edit
 import app.plof.game.BuildConfig
 import java.security.SecureRandom
@@ -20,13 +21,19 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_LANG, null) ?: defaultLang()
         set(v) = prefs.edit { putString(KEY_LANG, v) }
 
-    var soundOn: Boolean
-        get() = prefs.getBoolean(KEY_SOUND, true)
-        set(v) = prefs.edit { putBoolean(KEY_SOUND, v) }
+    /** Volume degli effetti, 0..1 (0 = spenti). */
+    var sfxVolume: Float
+        get() = prefs.getFloat(KEY_SFX_VOL, if (prefs.getBoolean(KEY_SOUND, true)) 0.8f else 0f)
+        set(v) = prefs.edit { putFloat(KEY_SFX_VOL, v.coerceIn(0f, 1f)) }
 
-    var musicOn: Boolean
-        get() = prefs.getBoolean(KEY_MUSIC, true)
-        set(v) = prefs.edit { putBoolean(KEY_MUSIC, v) }
+    /** Volume della musica, 0..1 (0 = spenta). */
+    var musicVolume: Float
+        get() = prefs.getFloat(KEY_MUSIC_VOL, if (prefs.getBoolean(KEY_MUSIC, true)) 0.6f else 0f)
+        set(v) = prefs.edit { putFloat(KEY_MUSIC_VOL, v.coerceIn(0f, 1f)) }
+
+    var vibration: Boolean
+        get() = prefs.getBoolean(KEY_VIBRATION, true)
+        set(v) = prefs.edit { putBoolean(KEY_VIBRATION, v) }
 
     @get:Synchronized @set:Synchronized
     var accessToken: String?
@@ -59,5 +66,10 @@ class Settings(context: Context) {
         private const val KEY_TEST_ID = "test_user_id"
         private const val KEY_SOUND = "sound_on"
         private const val KEY_MUSIC = "music_on"
+        private const val KEY_SFX_VOL = "sfx_volume"
+        private const val KEY_MUSIC_VOL = "music_volume"
+        private const val KEY_VIBRATION = "vibration"
     }
 }
+
+val LocalSettings = staticCompositionLocalOf<Settings> { error("Settings non fornito") }

@@ -1,18 +1,16 @@
-Qui vanno gli elenchi di parole letti dall'API (montati in sola lettura su `/dict`):
+Elenchi di parole letti dall'API: `it.txt` (italiano) e `en.txt` (inglese), una parola per riga.
 
-- `it.txt`: italiano, una parola per riga
-- `en.txt`: inglese, una parola per riga
-
-Non sono nel repository: si generano con `cmd/plofdict` e si copiano sulla VPS.
+**Sulla VPS non servono qui**: l'immagine Docker li genera durante la build e li contiene già in
+`/dict`. Questa cartella serve per le prove sul proprio computer (`plofdev`, `plofsim`) e, se si
+vuole, per montare elenchi diversi senza ricostruire (riga commentata in `compose.yaml`).
 
 ```sh
 cd backend
 go run ./cmd/plofdict -out ../deploy/dict
-scp ../deploy/dict/it.txt ../deploy/dict/en.txt plof@vps:~/plof/deploy/dict/
 ```
 
 Una lingua senza file non è disponibile (le richieste rispondono `LANG_UNAVAILABLE`). L'API
-legge i dizionari all'avvio: dopo averli aggiornati, `docker compose restart api`.
+legge i dizionari all'avvio.
 
 ## Fonti e regole
 

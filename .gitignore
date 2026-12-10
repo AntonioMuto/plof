@@ -34,3 +34,6 @@ deploy/backups/
 deploy/secrets/
 deploy/dict/*
 !deploy/dict/README.md
+
+# firma della release Android
+android/keystore.properties

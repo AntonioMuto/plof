@@ -35,33 +35,54 @@ raggiungibili da fuori: l'unica porta aperta è quella di Caddy.
 3. **Codice e configurazione**, come utente `plof`:
    ```sh
    git clone https://github.com/AntonioMuto/plof.git ~/plof && cd ~/plof/deploy
-   cp .env.example .env && chmod 600 .env && nano .env
+   ./setup.sh
    ```
-   I dizionari si generano sul proprio computer e si copiano (vedi `dict/README.md`):
-   ```sh
-   cd backend && go run ./cmd/plofdict -out ../deploy/dict
-   scp ../deploy/dict/it.txt ../deploy/dict/en.txt plof@vps:~/plof/deploy/dict/
-   ```
-4. **Notifiche push**: nella console Firebase, *Impostazioni progetto → Account di servizio →
-   Genera nuova chiave privata*; il file va in `deploy/secrets/fcm.json` (`chmod 600`). Lo usa solo
-   il worker. Poi nel `.env` `PLOF_FCM_CREDENTIALS=/secrets/fcm.json`; vuoto, le notifiche
-   finiscono nel log.
-5. **Immagine**: la CI la pubblica su `ghcr.io/antoniomuto/plof-backend` a ogni push su `main`.
-   Con il repository privato serve un login una volta sola (token GitHub con `read:packages`):
-   `echo $TOKEN | docker login ghcr.io -u <utente> --password-stdin`.
-   In alternativa si costruisce sulla VPS: `docker build -t plof-backend ../backend` e
-   `PLOF_IMAGE=plof-backend` nel `.env`.
-6. **Avvio**: `docker compose up -d`, poi `docker compose ps` (api `healthy`) e
-   `curl http://<IP>/healthz` (o `https://<dominio>/healthz`) → `{"status":"ok"}`.
+   `setup.sh` crea `.env` da `.env.example` con password e segreto JWT casuali (`chmod 600`) e le
+   cartelle `backups/` e `secrets/`. Un `.env` già presente non viene toccato. I valori pronti
+   sono quelli della fase di prova: `PLOF_DOMAIN=:80` (HTTP sull'IP) e `PLOF_TEST_LOGIN=true`.
+4. **Notifiche push** (facoltative): nella console Firebase, *Impostazioni progetto → Account di
+   servizio → Genera nuova chiave privata*; il file va in `deploy/secrets/fcm.json` (`chmod 600`).
+   Lo usa solo il worker. Poi nel `.env` `PLOF_FCM_CREDENTIALS=/secrets/fcm.json`; vuoto, le
+   notifiche finiscono nel log.
+5. **Avvio**: `./deploy.sh`. Costruisce l'immagine sulla VPS (`plof-backend:local`, con il tag
+   del commit), avvia migrazioni, api, worker, Caddy, Postgres, Redis e backup, aspetta che
+   l'API risponda e chiama `http://localhost/healthz` → `{"status":"ok"}`. La prima build scarica
+   i moduli Go e le fonti dei dizionari: qualche minuto.
+6. **Controllo da fuori**: `curl http://<IP della VPS>/healthz`. Se non risponde, la porta 80 è
+   chiusa nel firewall del provider o in `ufw`.
+
+### Dizionari
+
+Sono dentro l'immagine (`/dict/it.txt`, `/dict/en.txt`): il Dockerfile esegue `cmd/plofdict`, che
+scarica le fonti fissate a un commit e produce sempre gli stessi file (vedi `dict/README.md`).
+Non serve copiarli a mano. Per provarne altri senza ricostruire si può montare `./dict` (riga
+commentata in `compose.yaml`).
+
+### L'app
+
+- **APK di prova** (build *debug*): nel repository GitHub, *Settings → Secrets and variables →
+  Actions → Variables*, `PLOF_API_URL=http://<IP della VPS>`; ogni push su `main` che tocca
+  `android/` produce l'artefatto `plof-debug-apk`. In alternativa l'indirizzo si cambia
+  dall'app: *Impostazioni → Server*.
+- **APK release**: vedi `android/README.md`. Con un indirizzo `http://` (niente dominio) la build
+  release ammette HTTP in chiaro solo perché l'indirizzo lo richiede; con `https://` no.
 
 ## Rilasci
 
-La CI esegue i test e pubblica l'immagine con il tag del commit e `latest`. Il rilascio sulla VPS
-si fa a mano (niente accesso automatico di GitHub al server): prima `migrate`, poi api e worker.
-Le migrazioni devono restare compatibili con la versione precedente durante il rilascio.
+A mano, sempre (niente accesso automatico di GitHub al server):
 
-A mano: `cd ~/plof/deploy && git -C .. pull && docker compose pull && docker compose up -d`.
-Tornare indietro: `PLOF_IMAGE=ghcr.io/antoniomuto/plof-backend:<commit> docker compose up -d`.
+```sh
+cd ~/plof/deploy && ./deploy.sh
+```
+
+`git pull`, build, migrazioni, poi api e worker. Le migrazioni devono restare compatibili con
+la versione precedente durante il rilascio. Ogni build tiene anche il tag del commit:
+per tornare indietro `PLOF_IMAGE=plof-backend:<commit> docker compose up -d`.
+
+In alternativa all'immagine costruita sulla VPS c'è quella della CI
+(`PLOF_IMAGE=ghcr.io/antoniomuto/plof-backend:latest` nel `.env`; con il pacchetto privato
+serve `docker login ghcr.io` con un token `read:packages`): `deploy.sh` allora la scarica invece
+di costruirla.
 
 ## Backup e ripristino
 

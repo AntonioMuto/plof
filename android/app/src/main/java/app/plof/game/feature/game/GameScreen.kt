@@ -80,10 +80,10 @@ private fun rememberNow(active: Boolean): Long {
 }
 
 @Composable
-fun GameScreen(vm: GameViewModel, onExit: () -> Unit) {
+fun GameScreen(vm: GameViewModel, onExit: () -> Unit, onDailyBoard: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val particles = rememberParticles()
-    val haptics = Haptics(LocalView.current)
+    val haptics = Haptics(LocalView.current, app.plof.game.core.data.LocalSettings.current.vibration)
     var livePath by remember { mutableStateOf(emptyList<Int>()) }
 
     BackHandler(onBack = onExit)
@@ -91,7 +91,12 @@ fun GameScreen(vm: GameViewModel, onExit: () -> Unit) {
 
     FeltBackground {
         if (ui.phase == Phase.Done && ui.result != null) {
-            SummaryScreen(ui.result!!, ui.values, onAgain = vm::start, onHome = onExit)
+            val (label, action) = when (vm.kind) {
+                is GameKind.Practice -> stringResource(R.string.play_again) to vm::start
+                is GameKind.Daily -> stringResource(R.string.daily_board) to onDailyBoard
+                is GameKind.MatchRound -> stringResource(R.string.back_to_match) to onExit
+            }
+            SummaryScreen(ui.result!!, ui.values, primary = label, onPrimary = action, onHome = onExit)
             return@FeltBackground
         }
         Column(
@@ -122,7 +127,7 @@ fun GameScreen(vm: GameViewModel, onExit: () -> Unit) {
             when (ui.phase) {
                 Phase.Building -> Hint(stringResource(R.string.tap_column))
                 Phase.Linking, Phase.Finishing -> FoundRow(ui)
-                Phase.Error -> ErrorBox(ui.error, onRetry = vm::start)
+                Phase.Error -> ErrorBox(ui.error, onRetry = vm::retry)
                 else -> Unit
             }
             Spacer(Modifier.weight(1f))

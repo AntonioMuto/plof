@@ -123,14 +123,11 @@ fun ParticleLayer(particles: Particles, modifier: Modifier = Modifier) {
 }
 
 /** Vibrazioni brevi, con le costanti più ricche dove il sistema le offre. */
-class Haptics(private val view: View) {
-    fun tick() = view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-    fun drop() = view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-    fun confirm() = view.performHapticFeedback(
-        if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY,
-    )
-    fun reject() = view.performHapticFeedback(
-        if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS,
-    )
-    fun big() = view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+class Haptics(private val view: View, private val enabled: Boolean = true) {
+    private fun buzz(c: Int) { if (enabled) view.performHapticFeedback(c) }
+    fun tick() = buzz(HapticFeedbackConstants.CLOCK_TICK)
+    fun drop() = buzz(HapticFeedbackConstants.KEYBOARD_TAP)
+    fun confirm() = buzz(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+    fun reject() = buzz(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)
+    fun big() = buzz(HapticFeedbackConstants.LONG_PRESS)
 }

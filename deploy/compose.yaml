@@ -1,7 +1,7 @@
 # Plof! sulla VPS (spec §10.5): 3 vCPU, 6 GB RAM.
 #
-#   cp .env.example .env   # compilare, chmod 600
-#   docker compose up -d   # migrazioni, poi api (2 repliche), worker, caddy
+#   ./setup.sh    # la prima volta: crea .env con password casuali
+#   ./deploy.sh   # costruisce l'immagine (dizionari inclusi) e avvia: migrazioni, api ×2, worker, caddy
 #
 # PostgreSQL e Redis stanno solo sulla rete interna: dall'esterno si raggiunge solo Caddy (80/443).
 
@@ -12,19 +12,19 @@ x-logging: &logging
   options: { max-size: "10m", max-file: "5" }
 
 x-backend: &backend
-  image: ${PLOF_IMAGE:-ghcr.io/antoniomuto/plof-backend:latest}
+  # costruita sulla VPS da deploy.sh; in alternativa l'immagine della CI su ghcr.io
+  image: ${PLOF_IMAGE:-plof-backend:local}
   restart: unless-stopped
   logging: *logging
   env_file: .env
   environment:
     PLOF_DATABASE_URL: postgres://plof:${POSTGRES_PASSWORD:?manca POSTGRES_PASSWORD}@postgres:5432/plof?sslmode=disable
     PLOF_REDIS_URL: redis://:${REDIS_PASSWORD:?manca REDIS_PASSWORD}@redis:6379/0
-    PLOF_DICT_IT: /dict/it.txt
-    PLOF_DICT_EN: /dict/en.txt
     # il caricamento dei dizionari arriva a ~150 MB prima di scendere a ~20: il GC resta sotto il limite
     GOMEMLIMIT: 200MiB
+  # i dizionari sono nell'immagine (/dict); per provarne altri senza ricostruire:
+  # - ./dict:/dict:ro
   volumes:
-    - ./dict:/dict:ro
     - ./secrets:/secrets:ro # credenziali Firebase per le notifiche (fcm.json)
   # egress: verso Google (token di accesso) e Firebase (notifiche)
   networks: [internal, egress]

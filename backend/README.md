@@ -270,7 +270,9 @@ go run ./cmd/api
 ## Docker e VPS
 
 `backend/Dockerfile` produce un'unica immagine (distroless, utente non root) con `plof-api` e
-`plof-worker`. Compose, Caddy, backup e procedura di installazione sono in [`deploy/`](../deploy/README.md).
+`plof-worker`, più i dizionari in `/dict` (generati da `cmd/plofdict` durante la build: serve
+Internet). Compose, Caddy, backup, `setup.sh`/`deploy.sh` e procedura di installazione sono in
+[`deploy/`](../deploy/README.md).
 
 ## Test
 

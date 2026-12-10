@@ -95,6 +95,50 @@ class PlofApi(private val settings: Settings) {
     suspend fun finish(id: String): RoundResult =
         call(post<Unit>("/v1/plays/$id/finish", null, null), RoundResult.serializer())
 
+    suspend fun daily(lang: String): DailyStatus = call(get("/v1/daily?lang=$lang"), DailyStatus.serializer())
+
+    suspend fun dailyStart(lang: String): PlayView =
+        call(post("/v1/daily/start", LangIn.serializer(), LangIn(lang)), PlayView.serializer())
+
+    suspend fun matchRound(id: String, round: Int): PlayView =
+        call(post<Unit>("/v1/matches/$id/rounds/$round/start", null, null), PlayView.serializer())
+
+    // ------------------------------------------------------------------ profilo, bonus, classifiche
+
+    suspend fun me(): UserDto = call(get("/v1/me"), UserDto.serializer())
+
+    suspend fun setNickname(nickname: String): UserDto {
+        val req = Request.Builder().url(settings.apiUrl + "/v1/me")
+            .patch(PlofJson.encodeToString(NicknameIn.serializer(), NicknameIn(nickname)).toRequestBody(jsonType)).build()
+        return call(req, UserDto.serializer())
+    }
+
+    suspend fun loginReward(): LoginReward = call(post<Unit>("/v1/rewards/login", null, null), LoginReward.serializer())
+
+    suspend fun dailyBoard(lang: String, scope: String): Board =
+        call(get("/v1/daily/today/leaderboard?lang=$lang&scope=$scope"), Board.serializer())
+
+    suspend fun ratingBoard(lang: String, scope: String): Board =
+        call(get("/v1/leaderboards/rating?lang=$lang&scope=$scope"), Board.serializer())
+
+    // ------------------------------------------------------------------ match
+
+    suspend fun matches(status: String): List<MatchDto> =
+        call(get("/v1/matches?status=$status"), MatchesOut.serializer()).matches
+
+    suspend fun match(id: String): MatchDto = call(get("/v1/matches/$id"), MatchDto.serializer())
+
+    suspend fun createMatch(req: CreateMatchIn): MatchDto =
+        call(post("/v1/matches", CreateMatchIn.serializer(), req), MatchDto.serializer())
+
+    suspend fun accept(id: String): MatchDto = call(post<Unit>("/v1/matches/$id/accept", null, null), MatchDto.serializer())
+
+    suspend fun decline(id: String) = runInterruptible(Dispatchers.IO) {
+        client.newCall(post<Unit>("/v1/matches/$id/decline", null, null)).execute().use { if (!it.isSuccessful) throw it.toApiException() }
+    }
+
+    suspend fun bots(lang: String): List<BotDto> = call(get("/v1/bots?lang=$lang"), BotsOut.serializer()).bots
+
     // ------------------------------------------------------------------ dizionario
 
     // l'elenco delle parole pesa qualche MB: più tempo per leggerlo

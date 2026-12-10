@@ -6,6 +6,7 @@ import okhttp3.Response
 val PlofJson = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
+    coerceInputValues = true // null dal server → valore predefinito
     encodeDefaults = true
 }
 

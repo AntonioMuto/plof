@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release che parla con un server http:// (VPS senza dominio, fase di prova): HTTP ammesso.
+     Scelta da build.gradle.kts in base a plof.apiUrl; con https:// si usa network_security_config. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

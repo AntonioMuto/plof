@@ -3,10 +3,15 @@ package app.plof.game.feature.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,123 +20,302 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.plof.game.BuildConfig
 import app.plof.game.R
 import app.plof.game.core.audio.LocalSounds
 import app.plof.game.core.audio.Music
 import app.plof.game.core.audio.Sfx
 import app.plof.game.core.data.DictionaryStore
 import app.plof.game.core.data.Settings
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import app.plof.game.core.network.DailyStatus
 import app.plof.game.core.network.PlofApi
 import app.plof.game.core.network.UserDto
+import app.plof.game.core.ui.ErrorRetry
 import app.plof.game.core.ui.FeltBackground
-import app.plof.game.core.ui.PlofButton
+import app.plof.game.core.ui.RoundIcon
+import app.plof.game.core.ui.RubyPill
+import app.plof.game.core.ui.Segmented
 import app.plof.game.core.ui.Tile
 import app.plof.game.core.ui.Wordmark
+import app.plof.game.core.ui.theme.Fredoka
 import app.plof.game.core.ui.theme.Plof
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
+
+/** Dove si può andare dalla home. */
+interface HomeNav {
+    fun practice(lang: String)
+    fun daily(lang: String, status: DailyStatus?)
+    fun newMatch(mode: String)
+    fun matches()
+    fun leaderboards()
+    fun settings()
+}
 
 @Composable
-fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, onPractice: (lang: String) -> Unit) {
+fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, nav: HomeNav) {
     var user by remember { mutableStateOf<UserDto?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
     var lang by remember { mutableStateOf(settings.gameLang) }
-    val scope = rememberCoroutineScope()
+    var daily by remember { mutableStateOf<DailyStatus?>(null) }
+    var turns by remember { mutableStateOf<Int?>(null) }
+    var bonus by remember { mutableStateOf<Long?>(null) }
     val sounds = LocalSounds.current
 
     LaunchedEffect(Unit) { sounds.music(Music.Menu) }
-    // il dizionario della lingua si scarica mentre si è ancora qui: in partita il verdetto è immediato
-    LaunchedEffect(user != null, lang) { if (user != null) dictionaries.get(lang) }
-
     LaunchedEffect(attempt) {
         failed = false
         runCatching { api.ensureSession() }.onSuccess { user = it }.onFailure { failed = true }
+        if (user == null) return@LaunchedEffect
+        // bonus giornaliero: il server lo dà una volta al giorno, qui basta chiederlo
+        runCatching { api.loginReward() }.onSuccess { r ->
+            if (r.granted) {
+                bonus = r.amount
+                user = user?.copy(rubies = r.rubies)
+                sounds.play(Sfx.Result)
+            }
+        }
+        launch { runCatching { api.matches("active") }.onSuccess { list -> turns = list.count { it.yourTurn } } }
     }
+    LaunchedEffect(user != null, lang) {
+        if (user == null) return@LaunchedEffect
+        launch { runCatching { api.daily(lang) }.onSuccess { daily = it } }
+        // il dizionario della lingua si scarica mentre si è ancora qui: in partita il verdetto è immediato
+        dictionaries.get(lang)
+    }
+    LaunchedEffect(bonus) { if (bonus != null) { delay(3500); bonus = null } }
 
     FeltBackground {
         Column(
-            Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                RoundToggle(sounds.musicOn, sounds::toggleMusic) { on -> drawNote(on) }
-                Spacer(Modifier.size(10.dp))
-                RoundToggle(sounds.soundOn, sounds::toggleSound) { on -> drawSpeaker(on) }
-            }
-            Spacer(Modifier.height(8.dp))
+            Header(user, nav::settings)
+            Spacer(Modifier.height(14.dp))
             DroppingTitle()
-            Spacer(Modifier.height(6.dp))
-            Wordmark(56.sp)
-            Text(stringResource(R.string.tagline), style = MaterialTheme.typography.bodyLarge, color = Plof.Cream.copy(alpha = 0.8f))
-            Spacer(Modifier.height(36.dp))
+            Wordmark(40.sp)
+            AnimatedVisibility(bonus != null, enter = slideInVertically() + fadeIn(), exit = fadeOut()) {
+                Text(
+                    stringResource(R.string.login_bonus, bonus ?: 0), color = Plof.Gold,
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Spacer(Modifier.height(18.dp))
 
-            Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) {
-                when {
-                    user != null -> Text(stringResource(R.string.hello, user!!.nickname), style = MaterialTheme.typography.titleMedium, color = Plof.Cream)
-                    failed -> Text(
-                        stringResource(R.string.error_network), style = MaterialTheme.typography.bodyMedium,
-                        color = Plof.Invalid, modifier = Modifier.clickable { attempt++ },
-                    )
-                    else -> Text(stringResource(R.string.connecting), style = MaterialTheme.typography.bodyMedium, color = Plof.Cream.copy(alpha = 0.7f))
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            PlofButton(
-                stringResource(R.string.practice), { onPractice(lang) },
-                subtitle = stringResource(R.string.practice_sub), enabled = user != null,
-            )
             if (failed) {
-                Spacer(Modifier.height(12.dp))
-                PlofButton(stringResource(R.string.retry), { attempt++ }, color = Plof.Gold, edge = Plof.GoldDark, textColor = Plof.Ink)
+                ErrorRetry("NETWORK") { attempt++ }
+                return@Column
             }
-            Spacer(Modifier.height(28.dp))
+            val ready = user != null
+
+            DailyCard(daily, enabled = ready) { nav.daily(lang, daily) }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ModeCard(Icons.Rounded.SmartToy, stringResource(R.string.vs_bot), stringResource(R.string.vs_bot_sub), Color(0xFF3E7CB1), ready, Modifier.weight(1f)) { nav.newMatch("bot") }
+                ModeCard(Icons.Rounded.Bolt, stringResource(R.string.quick_match), stringResource(R.string.quick_match_sub), Color(0xFFE0782F), ready, Modifier.weight(1f)) { nav.newMatch("random") }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ModeCard(Icons.Rounded.Group, stringResource(R.string.vs_friend), stringResource(R.string.vs_friend_sub), Color(0xFF7A5BC7), ready, Modifier.weight(1f)) { nav.newMatch("friend") }
+                ModeCard(Icons.Rounded.Diamond, stringResource(R.string.rubies_match), stringResource(R.string.rubies_match_sub), Plof.Ruby, ready, Modifier.weight(1f)) { nav.newMatch("rubies") }
+            }
+            Spacer(Modifier.height(12.dp))
+            val turnsText = when (val t = turns) {
+                null, 0 -> stringResource(R.string.no_turns)
+                else -> pluralStringResource(R.plurals.your_turn_count, t, t)
+            }
+            WideCard(Icons.Rounded.SportsEsports, stringResource(R.string.my_matches), turnsText, ready, badge = turns?.takeIf { it > 0 }, onClick = nav::matches)
+            Spacer(Modifier.height(10.dp))
+            WideCard(Icons.Rounded.EmojiEvents, stringResource(R.string.leaderboards), null, ready, onClick = nav::leaderboards)
+            Spacer(Modifier.height(10.dp))
+            WideCard(Icons.Rounded.School, stringResource(R.string.practice_short), stringResource(R.string.practice_sub), ready) { nav.practice(lang) }
+
+            Spacer(Modifier.height(22.dp))
             Text(stringResource(R.string.game_lang), style = MaterialTheme.typography.labelLarge, color = Plof.Cream.copy(alpha = 0.8f))
             Spacer(Modifier.height(8.dp))
-            LangSwitch(lang) { lang = it; settings.gameLang = it }
-
-            if (BuildConfig.DEBUG) {
-                Spacer(Modifier.height(36.dp))
-                ServerBox(settings) { scope.launch { user = null; attempt++ } }
-            }
+            Segmented(
+                listOf("it" to stringResource(R.string.lang_it), "en" to stringResource(R.string.lang_en)), lang,
+                { lang = it; settings.gameLang = it; daily = null }, Modifier.width(260.dp),
+            )
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun Header(user: UserDto?, onSettings: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Plof.Gold, Plof.Ruby))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(user?.nickname?.take(1)?.uppercase() ?: "", fontFamily = Fredoka, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Plof.Ink)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                user?.nickname ?: stringResource(R.string.connecting), color = Plof.Cream, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (user != null) {
+                Text(stringResource(R.string.level_short, user.level), color = Plof.Gold, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        if (user != null) RubyPill(user.rubies)
+        Spacer(Modifier.width(10.dp))
+        RoundIcon(Icons.Rounded.Settings, stringResource(R.string.settings), onSettings)
+    }
+}
+
+/** Effetto pressione condiviso dalle schede: si abbassano sotto il dito. */
+@Composable
+private fun pressScale(source: MutableInteractionSource): Float {
+    val pressed by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) 0.96f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "press")
+    return s
+}
+
+@Composable
+private fun DailyCard(status: DailyStatus?, enabled: Boolean, onClick: () -> Unit) {
+    val sounds = LocalSounds.current
+    val source = remember { MutableInteractionSource() }
+    val sub = when {
+        status == null -> " "
+        status.played -> stringResource(R.string.daily_sub_done, status.score ?: 0, status.rank ?: 0, status.participants)
+        status.inProgress != null -> stringResource(R.string.daily_sub_resume)
+        else -> stringResource(R.string.daily_sub_play, untilText(status.closesAt))
+    }
+    Row(
+        Modifier.fillMaxWidth().scale(pressScale(source)).clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Plof.Gold, Color(0xFFF2A541))))
+            .clickable(source, indication = null, enabled = enabled) { sounds.play(Sfx.Tap); onClick() }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.6f }
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Plof.Ink.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.CalendarToday, null, tint = Plof.Ink, modifier = Modifier.size(30.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.daily), fontFamily = Fredoka, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Plof.Ink)
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = Plof.Ink.copy(alpha = 0.8f))
+            val streak = status?.streak?.current ?: 0
+            if (streak > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Icon(Icons.Rounded.LocalFireDepartment, null, tint = Plof.RubyDark, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.streak, streak), style = MaterialTheme.typography.labelMedium, color = Plof.RubyDark)
+                }
+            }
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Plof.Ink)
+    }
+}
+
+@Composable
+private fun ModeCard(icon: ImageVector, title: String, sub: String, color: Color, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val sounds = LocalSounds.current
+    val source = remember { MutableInteractionSource() }
+    Column(
+        modifier.heightIn(min = 150.dp).scale(pressScale(source)).clip(RoundedCornerShape(22.dp))
+            .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.95f), color.copy(alpha = 0.7f))))
+            .clickable(source, indication = null, enabled = enabled) { sounds.play(Sfx.Tap); onClick() }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.6f }
+            .padding(14.dp),
+    ) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(title, fontFamily = Fredoka, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White, lineHeight = 20.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+    }
+}
+
+@Composable
+private fun WideCard(icon: ImageVector, title: String, sub: String?, enabled: Boolean, badge: Int? = null, onClick: () -> Unit) {
+    val sounds = LocalSounds.current
+    val source = remember { MutableInteractionSource() }
+    Row(
+        Modifier.fillMaxWidth().scale(pressScale(source)).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.24f))
+            .clickable(source, indication = null, enabled = enabled) { sounds.play(Sfx.Tap); onClick() }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.6f }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Plof.Gold, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontFamily = Fredoka, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Plof.Cream)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = Plof.Cream.copy(alpha = 0.7f))
+        }
+        if (badge != null) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(Plof.Ruby), contentAlignment = Alignment.Center) {
+                Text("$badge", fontFamily = Fredoka, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Plof.Cream.copy(alpha = 0.6f))
+    }
+}
+
+/** "5 h 20 min" fino all'istante indicato. */
+@Composable
+fun untilText(iso: String): String {
+    val day = stringResource(R.string.day_abbr)
+    val d = runCatching { Duration.between(Instant.now(), java.time.OffsetDateTime.parse(iso).toInstant()) }.getOrNull() ?: return ""
+    val m = d.toMinutes().coerceAtLeast(0)
+    return when {
+        m >= 24 * 60 -> "${m / (24 * 60)} $day ${(m / 60) % 24} h"
+        m >= 60 -> "${m / 60} h ${m % 60} min"
+        else -> "$m min"
     }
 }
 
@@ -155,104 +339,7 @@ private fun DroppingTitle() {
                 rot.animateTo(if (i % 2 == 0) -4f else 4f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
             }
             Box(Modifier.graphicsLayer { translationY = y.value; rotationZ = rot.value }) {
-                Tile(l, null, 62.dp)
-            }
-        }
-    }
-}
-
-/** Pulsante tondo con icona disegnata: barrata quando è spento. */
-@Composable
-private fun RoundToggle(on: Boolean, onClick: () -> Unit, icon: DrawScope.(Boolean) -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f)).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(22.dp)) {
-            icon(on)
-            if (!on) {
-                drawLine(Plof.Invalid, Offset(size.width * 0.08f, size.height * 0.08f), Offset(size.width * 0.92f, size.height * 0.92f), 2.6.dp.toPx(), StrokeCap.Round)
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawSpeaker(on: Boolean) {
-    val w = size.width
-    val h = size.height
-    val c = if (on) Plof.Cream else Plof.Cream.copy(alpha = 0.5f)
-    val body = Path().apply {
-        moveTo(w * 0.08f, h * 0.36f); lineTo(w * 0.3f, h * 0.36f); lineTo(w * 0.55f, h * 0.12f)
-        lineTo(w * 0.55f, h * 0.88f); lineTo(w * 0.3f, h * 0.64f); lineTo(w * 0.08f, h * 0.64f); close()
-    }
-    drawPath(body, c)
-    if (on) {
-        val st = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-        drawArc(c, -50f, 100f, false, Offset(w * 0.42f, h * 0.3f), Size(w * 0.36f, h * 0.4f), style = st)
-        drawArc(c, -55f, 110f, false, Offset(w * 0.4f, h * 0.12f), Size(w * 0.56f, h * 0.76f), style = st)
-    }
-}
-
-private fun DrawScope.drawNote(on: Boolean) {
-    val w = size.width
-    val h = size.height
-    val c = if (on) Plof.Cream else Plof.Cream.copy(alpha = 0.5f)
-    val stroke = 2.2.dp.toPx()
-    drawCircle(c, w * 0.15f, Offset(w * 0.25f, h * 0.78f))
-    drawCircle(c, w * 0.15f, Offset(w * 0.75f, h * 0.68f))
-    drawLine(c, Offset(w * 0.38f, h * 0.78f), Offset(w * 0.38f, h * 0.18f), stroke)
-    drawLine(c, Offset(w * 0.88f, h * 0.68f), Offset(w * 0.88f, h * 0.08f), stroke)
-    drawLine(c, Offset(w * 0.38f, h * 0.18f), Offset(w * 0.88f, h * 0.08f), stroke * 1.8f)
-}
-
-@Composable
-private fun LangSwitch(lang: String, onChange: (String) -> Unit) {
-    val sounds = LocalSounds.current
-    Row(
-        Modifier.clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.25f)).padding(4.dp),
-    ) {
-        for ((code, label) in listOf("it" to R.string.lang_it, "en" to R.string.lang_en)) {
-            val bg by animateColorAsState(if (lang == code) Plof.Gold else Color.Transparent, label = "lang")
-            Box(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(bg).clickable { sounds.play(Sfx.Tap); onChange(code) }
-                    .padding(horizontal = 22.dp, vertical = 10.dp),
-            ) {
-                Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = if (lang == code) Plof.Ink else Plof.Cream)
-            }
-        }
-    }
-}
-
-/** Solo nelle build di prova: indirizzo del server (PC di casa o VPS). */
-@Composable
-private fun ServerBox(settings: Settings, onSaved: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    var url by remember { mutableStateOf(settings.apiUrl) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "⚙ " + stringResource(R.string.server) + ": " + settings.apiUrl,
-            style = MaterialTheme.typography.labelMedium, color = Plof.Cream.copy(alpha = 0.6f),
-            modifier = Modifier.clickable { open = !open }.padding(8.dp),
-        )
-        AnimatedVisibility(open) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OutlinedTextField(
-                    url, { url = it }, singleLine = true,
-                    placeholder = { Text(stringResource(R.string.server_hint)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Plof.Cream, unfocusedTextColor = Plof.Cream,
-                        focusedBorderColor = Plof.Gold, unfocusedBorderColor = Plof.Cream.copy(alpha = 0.4f),
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                PlofButton(stringResource(R.string.save), {
-                    settings.apiUrl = url
-                    settings.clearSession()
-                    open = false
-                    onSaved()
-                }, color = Plof.Gold, edge = Plof.GoldDark, textColor = Plof.Ink)
+                Tile(l, null, 50.dp)
             }
         }
     }

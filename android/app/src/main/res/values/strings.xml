@@ -39,4 +39,107 @@
     <string name="invalid">Not a word</string>
     <string name="too_short">At least 3 letters</string>
     <string name="auto_placed">Placed for you</string>
+    <!-- menu -->
+    <string name="back">Back</string>
+    <string name="settings">Settings</string>
+    <string name="day_abbr">d</string>
+    <string name="level_short">Lv %1$d</string>
+    <string name="daily">Daily challenge</string>
+    <string name="daily_sub_play">Same grid for everyone. One try. Closes in %1$s</string>
+    <string name="daily_sub_resume">Round in progress: jump back in</string>
+    <string name="daily_sub_done">%1$d pts · #%2$d of %3$d · see the leaderboard</string>
+    <string name="streak">%1$d-day streak</string>
+    <string name="vs_bot">Vs computer</string>
+    <string name="vs_bot_sub">Six characters, from easy to unbeatable</string>
+    <string name="quick_match">Quick match</string>
+    <string name="quick_match_sub">A random opponent at your level</string>
+    <string name="vs_friend">Challenge a friend</string>
+    <string name="vs_friend_sub">By nickname</string>
+    <string name="rubies_match">Ruby challenge</string>
+    <string name="rubies_match_sub">Stake rubies, winner takes the pot</string>
+    <string name="my_matches">Your matches</string>
+    <plurals name="your_turn_count">
+        <item quantity="one">%1$d waiting for you</item>
+        <item quantity="other">%1$d waiting for you</item>
+    </plurals>
+    <string name="no_turns">Nothing waiting for you</string>
+    <string name="leaderboards">Leaderboards</string>
+    <string name="practice_short">Practice</string>
+    <string name="login_bonus">+%1$d daily bonus rubies!</string>
+
+    <!-- impostazioni -->
+    <string name="audio">Audio</string>
+    <string name="music_volume">Music</string>
+    <string name="sfx_volume">Sound effects</string>
+    <string name="vibration">Vibration</string>
+    <string name="profile">Profile</string>
+    <string name="nickname">Nickname</string>
+    <string name="nickname_hint">3–16 letters, digits, _ or .</string>
+    <string name="saved">Saved</string>
+    <string name="about">About</string>
+    <string name="version">Version %1$s</string>
+    <string name="credits">Fonts: Fredoka and Inter (OFL). Words: paroleitaliane (MIT) and ENABLE (public domain). Sounds and music made for Plof!.</string>
+    <string name="off">Off</string>
+
+    <!-- classifiche -->
+    <string name="tab_daily">Today</string>
+    <string name="tab_rating">Rating</string>
+    <string name="scope_all">Everyone</string>
+    <string name="scope_friends">Friends</string>
+    <string name="board_empty">Nobody here yet. Be the first!</string>
+    <string name="you">You</string>
+    <string name="pts">%1$d pts</string>
+    <string name="provisional">provisional</string>
+    <string name="daily_board">Today\'s leaderboard</string>
+
+    <!-- match -->
+    <string name="new_match">New match</string>
+    <string name="active">Active</string>
+    <string name="finished">Finished</string>
+    <string name="no_matches">No matches yet. Start one!</string>
+    <string name="searching">Looking for an opponent…</string>
+    <string name="your_turn">Your turn</string>
+    <string name="their_turn">Their turn</string>
+    <string name="invited_you">invited you</string>
+    <string name="result_win">You won</string>
+    <string name="result_loss">You lost</string>
+    <string name="result_draw">Draw</string>
+    <string name="status_expired">Expired</string>
+    <string name="status_declined">Declined</string>
+    <string name="round_n">Round %1$d</string>
+    <string name="play_round">Play round %1$d</string>
+    <string name="accept">Accept</string>
+    <string name="decline">Decline</string>
+    <string name="rounds_score">Rounds %1$d – %2$d</string>
+    <string name="due_in">Your turn expires in %1$s</string>
+    <string name="back_to_match">Back to the match</string>
+    <string name="pick_bot">Pick your opponent</string>
+    <string name="bot_level">Level %1$d</string>
+    <string name="bot_record">%1$d W · %2$d L</string>
+    <string name="locked">Locked</string>
+    <string name="friend_nickname">Friend\'s nickname</string>
+    <string name="send_invite">Send challenge</string>
+    <string name="stake">Stake</string>
+    <string name="rubies_rules">Ruby challenges are for adults only: you need a declared birth year (18+), an account at least 7 days old and 20 rounds played.</string>
+    <string name="start">Start</string>
+    <string name="mode_bot">Bot</string>
+    <string name="mode_random">Quick</string>
+    <string name="mode_friend">Friend</string>
+    <string name="mode_rubies">Rubies</string>
+    <string name="rubies_won">%1$+d rubies</string>
+
+    <!-- riepilogo -->
+    <string name="tap_word_hint">Tap a word to see it on the grid</string>
+
+    <!-- errori -->
+    <string name="error_rubies">Not enough rubies.</string>
+    <string name="error_rubies_eligible">You can\'t play ruby challenges yet.</string>
+    <string name="error_user_not_found">No player with that nickname.</string>
+    <string name="error_nickname">Nickname: 3–16 letters, digits, _ or ., starting with a letter.</string>
+    <string name="error_nickname_taken">That nickname is taken.</string>
+    <string name="error_bot_locked">Beat the previous character first.</string>
+    <string name="error_rate">Too many requests, wait a moment.</string>
+    <string name="error_too_many">You have too many matches open.</string>
+    <string name="error_not_your_turn">It\'s not your turn.</string>
+    <string name="error_match_closed">This match is over.</string>
 </resources>

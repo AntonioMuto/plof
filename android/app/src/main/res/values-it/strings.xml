@@ -36,4 +36,107 @@
     <string name="invalid">Parola non valida</string>
     <string name="too_short">Almeno 3 lettere</string>
     <string name="auto_placed">Posata per te</string>
+    <!-- menu -->
+    <string name="back">Indietro</string>
+    <string name="settings">Impostazioni</string>
+    <string name="day_abbr">g</string>
+    <string name="level_short">Liv. %1$d</string>
+    <string name="daily">Sfida del giorno</string>
+    <string name="daily_sub_play">Stessa griglia per tutti, un solo tentativo. Chiude tra %1$s</string>
+    <string name="daily_sub_resume">Round in corso: riprendi da dove eri</string>
+    <string name="daily_sub_done">%1$d punti · %2$d° su %3$d · vedi la classifica</string>
+    <string name="streak">%1$d giorni di fila</string>
+    <string name="vs_bot">Contro il computer</string>
+    <string name="vs_bot_sub">Sei personaggi, dal facile all\'imbattibile</string>
+    <string name="quick_match">Partita veloce</string>
+    <string name="quick_match_sub">Un avversario a caso del tuo livello</string>
+    <string name="vs_friend">Sfida un amico</string>
+    <string name="vs_friend_sub">Con il suo nickname</string>
+    <string name="rubies_match">Sfida a rubini</string>
+    <string name="rubies_match_sub">Punta rubini, chi vince prende il piatto</string>
+    <string name="my_matches">I tuoi match</string>
+    <plurals name="your_turn_count">
+        <item quantity="one">%1$d ti aspetta</item>
+        <item quantity="other">%1$d ti aspettano</item>
+    </plurals>
+    <string name="no_turns">Nessuno ti aspetta</string>
+    <string name="leaderboards">Classifiche</string>
+    <string name="practice_short">Allenamento</string>
+    <string name="login_bonus">+%1$d rubini di bonus giornaliero!</string>
+
+    <!-- impostazioni -->
+    <string name="audio">Audio</string>
+    <string name="music_volume">Musica</string>
+    <string name="sfx_volume">Effetti sonori</string>
+    <string name="vibration">Vibrazione</string>
+    <string name="profile">Profilo</string>
+    <string name="nickname">Nickname</string>
+    <string name="nickname_hint">3–16 tra lettere, cifre, _ o .</string>
+    <string name="saved">Salvato</string>
+    <string name="about">Informazioni</string>
+    <string name="version">Versione %1$s</string>
+    <string name="credits">Caratteri: Fredoka e Inter (OFL). Parole: paroleitaliane (MIT) ed ENABLE (pubblico dominio). Suoni e musiche creati per Plof!.</string>
+    <string name="off">Spento</string>
+
+    <!-- classifiche -->
+    <string name="tab_daily">Oggi</string>
+    <string name="tab_rating">Rating</string>
+    <string name="scope_all">Tutti</string>
+    <string name="scope_friends">Amici</string>
+    <string name="board_empty">Ancora nessuno. Sii il primo!</string>
+    <string name="you">Tu</string>
+    <string name="pts">%1$d punti</string>
+    <string name="provisional">provvisorio</string>
+    <string name="daily_board">Classifica di oggi</string>
+
+    <!-- match -->
+    <string name="new_match">Nuovo match</string>
+    <string name="active">In corso</string>
+    <string name="finished">Conclusi</string>
+    <string name="no_matches">Ancora nessun match. Inizia tu!</string>
+    <string name="searching">Si cerca un avversario…</string>
+    <string name="your_turn">Tocca a te</string>
+    <string name="their_turn">Tocca all\'avversario</string>
+    <string name="invited_you">ti ha sfidato</string>
+    <string name="result_win">Hai vinto</string>
+    <string name="result_loss">Hai perso</string>
+    <string name="result_draw">Pareggio</string>
+    <string name="status_expired">Scaduto</string>
+    <string name="status_declined">Rifiutato</string>
+    <string name="round_n">Round %1$d</string>
+    <string name="play_round">Gioca il round %1$d</string>
+    <string name="accept">Accetta</string>
+    <string name="decline">Rifiuta</string>
+    <string name="rounds_score">Round %1$d – %2$d</string>
+    <string name="due_in">Il tuo turno scade tra %1$s</string>
+    <string name="back_to_match">Torna al match</string>
+    <string name="pick_bot">Scegli l\'avversario</string>
+    <string name="bot_level">Livello %1$d</string>
+    <string name="bot_record">%1$d V · %2$d S</string>
+    <string name="locked">Bloccato</string>
+    <string name="friend_nickname">Nickname dell\'amico</string>
+    <string name="send_invite">Invia la sfida</string>
+    <string name="stake">Posta</string>
+    <string name="rubies_rules">Le sfide a rubini sono solo per maggiorenni: servono l\'anno di nascita dichiarato (18+), un account di almeno 7 giorni e 20 round giocati.</string>
+    <string name="start">Inizia</string>
+    <string name="mode_bot">Bot</string>
+    <string name="mode_random">Veloce</string>
+    <string name="mode_friend">Amico</string>
+    <string name="mode_rubies">Rubini</string>
+    <string name="rubies_won">%1$+d rubini</string>
+
+    <!-- riepilogo -->
+    <string name="tap_word_hint">Tocca una parola per vederla nella griglia</string>
+
+    <!-- errori -->
+    <string name="error_rubies">Non hai abbastanza rubini.</string>
+    <string name="error_rubies_eligible">Non puoi ancora giocare le sfide a rubini.</string>
+    <string name="error_user_not_found">Nessun giocatore con questo nickname.</string>
+    <string name="error_nickname">Nickname: 3–16 tra lettere, cifre, _ o ., iniziando con una lettera.</string>
+    <string name="error_nickname_taken">Questo nickname è già preso.</string>
+    <string name="error_bot_locked">Prima batti il personaggio precedente.</string>
+    <string name="error_rate">Troppe richieste, aspetta un attimo.</string>
+    <string name="error_too_many">Hai troppi match aperti.</string>
+    <string name="error_not_your_turn">Non è il tuo turno.</string>
+    <string name="error_match_closed">Questo match è concluso.</string>
 </resources>

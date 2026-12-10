@@ -63,9 +63,9 @@ class Sounds(private val context: Context, private val settings: Settings) {
     private val ids = Sfx.entries.associateWith { pool.load(context, it.res, 1) }
     private val scope = MainScope()
 
-    var soundOn by mutableStateOf(settings.soundOn)
+    var sfxVolume by mutableStateOf(settings.sfxVolume)
         private set
-    var musicOn by mutableStateOf(settings.musicOn)
+    var musicVolume by mutableStateOf(settings.musicVolume)
         private set
 
     private var track: Music? = null // brano richiesto dalla schermata
@@ -76,8 +76,8 @@ class Sounds(private val context: Context, private val settings: Settings) {
     private var duck = 1f
 
     fun play(s: Sfx, volume: Float = 1f, rate: Float = 1f) {
-        if (!soundOn) return
-        val v = (s.volume * volume).coerceIn(0f, 1f)
+        if (sfxVolume <= 0f) return
+        val v = (s.volume * volume * sfxVolume).coerceIn(0f, 1f)
         pool.play(ids.getValue(s), v, v, 1, 0, rate.coerceIn(0.5f, 2f))
     }
 
@@ -87,16 +87,25 @@ class Sounds(private val context: Context, private val settings: Settings) {
         play(Sfx.Note, rate = 2f.pow(semis / 12f))
     }
 
-    fun toggleSound() {
-        soundOn = !soundOn
-        settings.soundOn = soundOn
-        if (soundOn) play(Sfx.Tap)
+    /** Volume degli effetti, salvato subito nelle preferenze. */
+    fun setSfx(v: Float) {
+        sfxVolume = v.coerceIn(0f, 1f)
+        settings.sfxVolume = sfxVolume
     }
 
-    fun toggleMusic() {
-        musicOn = !musicOn
-        settings.musicOn = musicOn
-        update()
+    /** Volume della musica: cambia mentre si muove il cursore, a 0 la musica si ferma. */
+    fun setMusic(v: Float) {
+        val was = musicVolume
+        musicVolume = v.coerceIn(0f, 1f)
+        settings.musicVolume = musicVolume
+        if ((was > 0f) != (musicVolume > 0f)) update() else applyVolume()
+    }
+
+    private fun applyVolume() {
+        val p = player ?: return
+        val m = playing ?: return
+        val v = m.volume * duck * musicVolume
+        runCatching { p.setVolume(v, v) }
     }
 
     /** Il brano della schermata corrente (null = silenzio). */
@@ -110,7 +119,7 @@ class Sounds(private val context: Context, private val settings: Settings) {
     fun duck(level: Float) {
         if (duck == level) return
         duck = level
-        player?.let { p -> playing?.let { p.setVolume(it.volume * duck, it.volume * duck) } }
+        applyVolume()
     }
 
     fun onForeground(fg: Boolean) {
@@ -120,11 +129,11 @@ class Sounds(private val context: Context, private val settings: Settings) {
 
     private fun update() {
         // se un'altra app sta già suonando musica, non ci sovrapponiamo
-        val want = track.takeIf { musicOn && foreground }
+        val want = track.takeIf { musicVolume > 0f && foreground }
         if (want == playing && player?.isPlaying == true) return
         fadeJob?.cancel()
         val old = player
-        val oldVol = playing?.volume ?: 0f
+        val oldVol = (playing?.volume ?: 0f) * musicVolume
         player = null
         playing = null
         fadeJob = scope.launch {
@@ -146,7 +155,7 @@ class Sounds(private val context: Context, private val settings: Settings) {
             player = p
             playing = want
             for (k in 1..20) {
-                val v = want.volume * duck * k / 20
+                val v = want.volume * duck * musicVolume * k / 20
                 p.setVolume(v, v); delay(40)
             }
         }

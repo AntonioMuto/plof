@@ -267,7 +267,8 @@ func (s *Service) Finish(ctx context.Context, userID, id string) (*Result, error
 		}
 		g := b.Grid()
 		all := game.Solve(g, cfg, s.dicts[st.Lang])
-		res = &Result{Words: st.Words, Possible: len(all)}
+		// liste sempre presenti nel JSON ([] e non null), anche a zero parole
+		res = &Result{Words: append([]Word{}, st.Words...), Possible: len(all)}
 		found := make([]game.Submission, 0, len(st.Words))
 		for _, w := range st.Words {
 			res.Score += w.Points

@@ -21,8 +21,12 @@ data class UserDto(
     val nickname: String,
     @SerialName("game_lang") val gameLang: String = "it",
     val level: Int = 1,
+    val xp: Int = 0,
     val rubies: Long = 0,
 )
+
+@Serializable
+data class NicknameIn(val nickname: String)
 
 @Serializable
 data class TileDto(val index: Int, val tile: String)
@@ -104,3 +108,107 @@ data class LangIn(val lang: String)
 
 @Serializable
 data class PlaceIn(val index: Int, val column: Int = 0, val auto: Boolean = false)
+
+// ------------------------------------------------------------------ bonus, sfida giornaliera
+
+@Serializable
+data class LoginReward(val granted: Boolean = false, val amount: Long = 0, val rubies: Long = 0)
+
+@Serializable
+data class Streak(val current: Int = 0, val best: Int = 0)
+
+@Serializable
+data class DailyStatus(
+    val day: String,
+    val lang: String,
+    val played: Boolean = false,
+    @SerialName("in_progress") val inProgress: String? = null,
+    val score: Int? = null,
+    val rank: Int? = null,
+    val participants: Int = 0,
+    @SerialName("closes_at") val closesAt: String,
+    val streak: Streak = Streak(),
+)
+
+/** Riga di una classifica: giornaliera (punti) o per rating. */
+@Serializable
+data class BoardRow(
+    val rank: Int,
+    @SerialName("user_id") val userId: String,
+    val nickname: String,
+    val score: Int? = null,
+    @SerialName("longest_word") val longest: Int? = null,
+    val prize: Long? = null,
+    val rating: Double? = null,
+    @SerialName("rating_dev") val ratingDev: Double? = null,
+)
+
+@Serializable
+data class Board(
+    val rows: List<BoardRow> = emptyList(),
+    val me: BoardRow? = null,
+    val closed: Boolean = false,
+)
+
+// ------------------------------------------------------------------ match
+
+@Serializable
+data class PlayerDto(
+    val id: String,
+    val nickname: String,
+    @SerialName("bot_id") val botId: String? = null,
+)
+
+@Serializable
+data class RoundDto(
+    val round: Int,
+    @SerialName("you_played") val youPlayed: Boolean = false,
+    @SerialName("opponent_played") val opponentPlayed: Boolean = false,
+    @SerialName("your_score") val yourScore: Int? = null,
+    @SerialName("opponent_score") val opponentScore: Int? = null,
+)
+
+@Serializable
+data class MatchDto(
+    val id: String,
+    val lang: String,
+    val mode: String,
+    val stake: Long = 0,
+    val status: String,
+    val you: PlayerDto,
+    val opponent: PlayerDto? = null,
+    val invited: Boolean = false,
+    val rounds: List<RoundDto> = emptyList(),
+    @SerialName("your_turn") val yourTurn: Boolean = false,
+    @SerialName("next_round") val nextRound: Int? = null,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("rounds_won") val roundsWon: Int = 0,
+    @SerialName("rounds_lost") val roundsLost: Int = 0,
+    val result: String? = null,
+    val rubies: Long? = null,
+)
+
+@Serializable
+data class MatchesOut(val matches: List<MatchDto> = emptyList())
+
+@Serializable
+data class CreateMatchIn(
+    val lang: String,
+    val mode: String,
+    @SerialName("opponent_nickname") val opponentNickname: String? = null,
+    val stake: Long? = null,
+    @SerialName("bot_id") val botId: String? = null,
+)
+
+@Serializable
+data class BotDto(
+    val id: String,
+    val name: String,
+    val level: Int,
+    val unlocked: Boolean = true,
+    val wins: Int = 0,
+    val losses: Int = 0,
+)
+
+@Serializable
+data class BotsOut(val bots: List<BotDto> = emptyList())
