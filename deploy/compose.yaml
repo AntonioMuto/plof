@@ -69,7 +69,8 @@ services:
     environment:
       # ":80" = solo HTTP sull'indirizzo IP (fase di prova); un dominio = HTTPS automatico
       PLOF_DOMAIN: ${PLOF_DOMAIN:-:80}
-      ACME_EMAIL: ${ACME_EMAIL:-}
+      # mai vuota: con "email" senza valore Caddy rifiuta la configurazione (senza dominio non si usa)
+      ACME_EMAIL: ${ACME_EMAIL:-admin@localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
