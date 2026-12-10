@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/AntonioMuto/plof/backend/internal/auth"
+	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/platform/httpx"
 	"github.com/AntonioMuto/plof/backend/internal/play"
 )
@@ -24,6 +25,20 @@ func (h *Handlers) Routes(r chi.Router) {
 	r.Post("/matches/{id}/decline", httpx.H(h.decline))
 	r.Post("/matches/{id}/rounds/{n}/start", httpx.H(h.start))
 	r.Get("/matches/{id}/recap", httpx.H(h.recap))
+	r.Get("/bots", httpx.H(h.bots))
+}
+
+func (h *Handlers) bots(w http.ResponseWriter, r *http.Request) error {
+	lang := game.Lang(r.URL.Query().Get("lang"))
+	if lang == "" {
+		lang = game.Italian
+	}
+	bs, err := h.Service.Bots(r.Context(), auth.UserID(r.Context()), lang)
+	if err != nil {
+		return apiErr(err)
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"bots": bs})
+	return nil
 }
 
 func (h *Handlers) create(w http.ResponseWriter, r *http.Request) error {
@@ -133,6 +148,8 @@ func apiErr(err error) error {
 		{ErrStakeInvalid, http.StatusBadRequest, "STAKE_INVALID"},
 		{ErrNotEligible, http.StatusForbidden, "RUBIES_NOT_ELIGIBLE"},
 		{ErrInsufficient, http.StatusConflict, "RUBIES_INSUFFICIENT"},
+		{ErrBotNotFound, http.StatusNotFound, "BOT_NOT_FOUND"},
+		{ErrBotLocked, http.StatusForbidden, "BOT_LOCKED"},
 	} {
 		if errors.Is(err, m.err) {
 			return httpx.E(m.status, m.code, "%v", err)

@@ -137,6 +137,9 @@ var neighbors = func() (n [Cells][]int) {
 	return
 }()
 
+// Neighbors restituisce le celle adiacenti a i (diagonali comprese). Da non modificare.
+func Neighbors(i int) []int { return neighbors[i] }
+
 // Adjacent dice se le celle a e b si toccano (diagonali comprese).
 func Adjacent(a, b int) bool {
 	ra, ca, rb, cb := a/Size, a%Size, b/Size, b%Size

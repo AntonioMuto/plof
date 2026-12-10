@@ -43,6 +43,10 @@ func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, m.ID); err != nil {
 		return err
 	}
+	if m.Mode == "bot" {
+		// i match contro il computer restano fuori da statistiche e testa a testa (spec §11)
+		return s.rewardBot(ctx, tx, m, res.Outcome)
+	}
 	for _, seat := range []Seat{SeatA, SeatB} {
 		st := statsFor(plays, seat)
 		st.outcome(res.Outcome, seat)
@@ -269,6 +273,10 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 				matchID, winner); err != nil {
 				return err
 			}
+			n++
+			if m.Mode == "bot" {
+				return nil // nessuna statistica e nessun premio
+			}
 			plays, err := loadPlays(ctx, tx, matchID, m)
 			if err != nil {
 				return err
@@ -284,7 +292,6 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 					return err
 				}
 			}
-			n++
 			if err := addHeadToHead(ctx, tx, m, o); err != nil {
 				return err
 			}

@@ -13,6 +13,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | `internal/dict` | Normalizzazione (accenti rimossi, solo A-Z), trie compatto, caricamento da elenco |
 | `internal/play` | Round giocato online: stato in Redis, timer lato server, verifica delle parole, riepilogo |
 | `internal/match` | Match 1v1 asincroni: amico o casuale, ordine dei turni, scadenze, chiusura con statistiche e testa a testa, resoconto |
+| `internal/bot` | Personaggi del computer: catalogo per lingua, strategie di costruzione per livello, scelta delle parole e dei tempi |
 | `internal/daily` | Sfida giornaliera: seme del giorno, un tentativo, classifica generale e amici, serie, chiusura con premi, archivio |
 | `internal/anticheat` | Controlli statistici sui risultati (copertura, ritmo, intervalli) prima dei premi |
 | `internal/wallet` | Rubini: saldo, registro dei movimenti idempotente, escrow delle poste, bonus giornaliero |
@@ -40,7 +41,7 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | POST | `/plays/{id}/place` | `{index, column}` o `{index, auto: true}` |
 | POST | `/plays/{id}/words` | `{words: [{word, path, t_ms}]}` → esito di ciascuna |
 | POST | `/plays/{id}/finish` | Chiude il round: punteggio, parole possibili, migliori mancate |
-| POST | `/matches` | `{lang, mode: friend\|random\|rubies, opponent? \| opponent_nickname?, stake?}` |
+| POST | `/matches` | `{lang, mode: friend\|random\|rubies\|bot, opponent? \| opponent_nickname?, stake?, bot_id?}` |
 | GET | `/matches?status=active\|finished` | Prima i match in cui tocca a te |
 | GET | `/matches/{id}` | Round, punteggi visibili, turno, scadenza, esito |
 | POST | `/matches/{id}/accept` · `/decline` | Invito di un amico (giocare il proprio turno vale come accettazione) |
@@ -49,6 +50,7 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/me/wallet` | `{rubies, locked}` |
 | GET | `/me/wallet/history?cursor=` | Movimenti, 50 per pagina |
 | POST | `/rewards/login` | Bonus giornaliero (50), una volta al giorno UTC |
+| GET | `/bots?lang=` | Galleria dei personaggi: livello, frasi, animazione Rive, sbloccato, vittorie e sconfitte |
 | GET | `/daily?lang=` | Stato di oggi: giocata, in corso, punti, posizione, partecipanti, chiusura, serie, premi |
 | POST | `/daily/start` | `{lang}`: avvia o riprende il round di oggi (uno solo); poi `/plays/{id}/...` |
 | GET | `/daily/{day}/leaderboard?lang=&scope=all\|friends&offset=` | 50 righe per pagina più la propria riga; `{day}` è `AAAA-MM-GG` o `today` |
@@ -99,6 +101,18 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   bloccate (`locked`) fino alla chiusura: il vincitore prende il piatto meno il 10%, in pareggio
   tornano indietro, chi abbandona perde la posta. Una Sfida senza avversario per 48 ore viene annullata
   e la posta restituita.
+
+### Contro il computer (spec §4.2, §13.5)
+
+- Sei personaggi per lingua (Pino il Pulcino … Il Professore; Pip the Chick … The Professor), scritti
+  nel database all'avvio come utenti `is_bot`. Il primo è libero, gli altri si sbloccano battendo il precedente.
+- Il bot gioca sul server con lo stesso motore: stessa sequenza dal seme, stesse pose a gravità. Strategie:
+  1 colonne casuali, 2 alterna vocali e consonanti, 3 valuta i prefissi del dizionario attorno alla
+  tessera, 4 come 3 più l'anteprima, 5 come 4 pesando i punti, 6 risolutore completo più anteprima.
+  Trova il 5-8% … 32-38% delle parole possibili, con tempi realistici (≥ 1,5 s tra una parola e l'altra).
+- I suoi round si giocano appena tocca a lui, nella stessa transazione: il giocatore non aspetta mai.
+- Premi: solo la vittoria, 10/15/20/35/45/50 secondo il livello (provvisori), massimo 10 al giorno.
+  Fuori da statistiche e testa a testa.
 
 ### Sfida giornaliera (spec §4.3)
 
@@ -156,7 +170,7 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 ## Prossimi passi
 
 - Rating Glicko-2 per l'abbinamento casuale, notifiche push, negozio e inventario (spec §6.4, §7)
-- Bot (spec §4.2); cornice "Campione del giorno" e notifiche della sfida giornaliera
+- Indice di frequenza per far preferire ai bot le parole comuni; cornice "Campione del giorno" e notifiche della sfida giornaliera
 - Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)
 - Dockerfile e Docker Compose per la VPS (spec §10.5)

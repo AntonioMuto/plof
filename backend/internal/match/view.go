@@ -14,9 +14,10 @@ import (
 
 // Player è un giocatore come lo vede l'avversario.
 type Player struct {
-	ID       string `json:"id"`
-	Nickname string `json:"nickname"`
-	AvatarID string `json:"avatar_id"`
+	ID       string  `json:"id"`
+	Nickname string  `json:"nickname"`
+	AvatarID string  `json:"avatar_id"`
+	BotID    *string `json:"bot_id,omitempty"` // l'avversario è un personaggio del computer
 }
 
 // RoundView è un round visto da un giocatore: i punti dell'avversario compaiono solo dopo
@@ -224,7 +225,8 @@ func (s *Service) view(ctx context.Context, tx pgx.Tx, m *matchRow, userID strin
 
 func loadPlayer(ctx context.Context, tx pgx.Tx, id string) (*Player, error) {
 	p := &Player{ID: id}
-	err := tx.QueryRow(ctx, `SELECT nickname, avatar_id FROM users WHERE id = $1`, id).Scan(&p.Nickname, &p.AvatarID)
+	err := tx.QueryRow(ctx, `SELECT u.nickname, u.avatar_id, b.id FROM users u LEFT JOIN bots b ON b.user_id = u.id
+		WHERE u.id = $1`, id).Scan(&p.Nickname, &p.AvatarID, &p.BotID)
 	return p, err
 }
 

@@ -25,6 +25,7 @@ const (
 	ReasonMatchWin   = "match_win"
 	ReasonMatchLoss  = "match_loss"
 	ReasonMatchDraw  = "match_draw"
+	ReasonBotWin     = "bot_win"      // vittoria contro il computer
 	ReasonStreak     = "daily_streak" // bonus serie di giorni consecutivi
 	ReasonDailyPrize = "daily_prize"  // premio di fine giornata
 )
@@ -38,12 +39,20 @@ type Rewards struct {
 	MatchDraw  int64
 	// Tetto di match premiati al giorno contro lo stesso amico (anti-abuso, spec §6.2).
 	FriendMatchesPerDay int
+	// BotWin[l-1] è il premio per una vittoria contro il bot di livello l; BotWinsPerDay è il
+	// tetto di vittorie premiate al giorno. Sconfitte e pareggi contro il bot non danno rubini.
+	BotWin        []int64
+	BotWinsPerDay int
 }
 
 // DefaultRewards restituisce i valori della spec. Il pareggio non è previsto dalla spec:
-// si usa una via di mezzo tra vittoria e sconfitta.
+// si usa una via di mezzo tra vittoria e sconfitta. La spec dà 10/20/35/50 per i bot su 4 livelli:
+// con 6 personaggi si interpola (valori provvisori).
 func DefaultRewards() Rewards {
-	return Rewards{Welcome: 300, DailyLogin: 50, MatchWin: 60, MatchLoss: 15, MatchDraw: 30, FriendMatchesPerDay: 5}
+	return Rewards{
+		Welcome: 300, DailyLogin: 50, MatchWin: 60, MatchLoss: 15, MatchDraw: 30, FriendMatchesPerDay: 5,
+		BotWin: []int64{10, 15, 20, 35, 45, 50}, BotWinsPerDay: 10,
+	}
 }
 
 // Tx registra un movimento. amount > 0 accredita, < 0 addebita. Va chiamata dentro la transazione

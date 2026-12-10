@@ -16,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/AntonioMuto/plof/backend/internal/auth"
+	"github.com/AntonioMuto/plof/backend/internal/bot"
 	"github.com/AntonioMuto/plof/backend/internal/daily"
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
@@ -62,6 +63,9 @@ func New(d Deps) (*Server, error) {
 	authH := &auth.Handlers{
 		Store: users, Tokens: tokens, Google: d.Google,
 		RefreshTTL: d.Config.RefreshTTL, Dev: d.Config.Dev(),
+	}
+	if err := bot.Sync(context.Background(), d.Pool); err != nil {
+		return nil, fmt.Errorf("bot: %w", err)
 	}
 	playSvc := play.NewService(play.NewRedisStore(d.Redis, 2*time.Hour), d.Configs, d.Dicts)
 	matchSvc := match.NewService(d.Pool, playSvc, d.Configs, d.Dicts)

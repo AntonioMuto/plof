@@ -35,6 +35,8 @@ var (
 	ErrStakeInvalid     = errors.New("match: posta non valida")
 	ErrNotEligible      = errors.New("match: requisiti per la Sfida a rubini non soddisfatti")
 	ErrInsufficient     = errors.New("match: rubini insufficienti per la posta")
+	ErrBotNotFound      = errors.New("match: personaggio inesistente")
+	ErrBotLocked        = errors.New("match: personaggio ancora bloccato")
 )
 
 // RubiesRules sono le regole della Sfida a rubini (spec §6.3).
@@ -84,11 +86,12 @@ func NewService(pool *pgxpool.Pool, ps *play.Service, configs map[game.Lang]*gam
 // CreateRequest è la richiesta di un nuovo match.
 type CreateRequest struct {
 	Lang             game.Lang `json:"lang"`
-	Mode             string    `json:"mode"`    // friend, random, rubies (bot in arrivo)
+	Mode             string    `json:"mode"`    // friend, random, rubies, bot
 	Variant          string    `json:"variant"` // classic (crazy in arrivo)
 	Opponent         string    `json:"opponent"`
 	OpponentNickname string    `json:"opponent_nickname"`
-	Stake            int64     `json:"stake"` // solo mode=rubies
+	Stake            int64     `json:"stake"`  // solo mode=rubies
+	BotID            string    `json:"bot_id"` // solo mode=bot
 }
 
 // Create crea un match. Con mode=random si entra in un match in attesa di avversario, se ce
@@ -101,7 +104,7 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateRequest) 
 		return nil, ErrModeUnavailable
 	}
 	switch req.Mode {
-	case "friend", "random":
+	case "friend", "random", "bot":
 		req.Stake = 0
 	case "rubies":
 		if !slices.Contains(s.Rubies.Stakes, req.Stake) {
@@ -142,6 +145,18 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateRequest) 
 				return err
 			}
 			return s.lockStake(ctx, tx, id, userID, req.Stake)
+		}
+		if req.Mode == "bot" {
+			opp, err := s.resolveBot(ctx, tx, userID, req)
+			if err != nil {
+				return err
+			}
+			// contro il computer non c'è invito: il match parte subito
+			if err := s.insert(ctx, tx, &id, userID, &opp, req); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `UPDATE matches SET status = 'active' WHERE id = $1`, id)
+			return err
 		}
 		opp, err := s.resolveOpponent(ctx, tx, userID, req)
 		if err != nil {
@@ -464,6 +479,13 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID string) error 
 		return s.finalize(ctx, tx, m)
 	}
 	holder := m.player(next.Seat)
+	if m.Mode == "bot" && next.Seat == SeatB {
+		// il bot gioca subito i suoi round, poi si ricontrolla il turno
+		if err := s.playBot(ctx, tx, m, next.Round); err != nil {
+			return err
+		}
+		return s.advance(ctx, tx, matchID)
+	}
 	if holder == "" { // tocca a B ma l'avversario casuale non c'è ancora: nessuna scadenza
 		_, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, matchID)
 		return err
