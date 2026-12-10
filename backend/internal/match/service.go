@@ -14,6 +14,7 @@ import (
 
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
+	"github.com/AntonioMuto/plof/backend/internal/notify"
 	"github.com/AntonioMuto/plof/backend/internal/play"
 	"github.com/AntonioMuto/plof/backend/internal/rating"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
@@ -191,7 +192,7 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, id *string, userID stri
 			return err
 		}
 	}
-	return s.advance(ctx, tx, *id)
+	return s.advance(ctx, tx, *id, userID)
 }
 
 func (s *Service) resolveOpponent(ctx context.Context, tx pgx.Tx, userID string, req CreateRequest) (string, error) {
@@ -275,7 +276,7 @@ func (s *Service) joinRandom(ctx context.Context, tx pgx.Tx, userID string, req 
 	if err := s.lockStake(ctx, tx, id, userID, req.Stake); err != nil {
 		return "", err
 	}
-	return id, s.advance(ctx, tx, id)
+	return id, s.advance(ctx, tx, id, userID)
 }
 
 // checkEligible applica i requisiti della Sfida a rubini (spec §6.3, ACC-09).
@@ -462,23 +463,24 @@ func (s *Service) saveResult(ctx context.Context, playID string, grid []game.Til
 		gridText = &s
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var matchID string
+		var matchID, player string
 		err := tx.QueryRow(ctx, `
 			UPDATE round_plays p SET status = 'done', grid = $2, words = $3, score = $4, finished_at = now()
 			FROM rounds r WHERE p.id = $1 AND r.id = p.round_id AND p.status <> 'done'
-			RETURNING r.match_id::text`, playID, gridText, wj, score).Scan(&matchID)
+			RETURNING r.match_id::text, p.user_id::text`, playID, gridText, wj, score).Scan(&matchID, &player)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // già salvato
 		}
 		if err != nil {
 			return err
 		}
-		return s.advance(ctx, tx, matchID)
+		return s.advance(ctx, tx, matchID, player)
 	})
 }
 
-// advance aggiorna il turno dopo una giocata, o chiude il match se è completo.
-func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID string) error {
+// advance aggiorna il turno dopo una giocata, o chiude il match se è completo. actor è chi ha
+// appena agito: non riceve notifiche per ciò che ha fatto lui.
+func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID, actor string) error {
 	m, err := lockMatch(ctx, tx, matchID, "")
 	if err != nil {
 		return err
@@ -492,7 +494,7 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID string) error 
 	}
 	next, ok := played.Next()
 	if !ok {
-		return s.finalize(ctx, tx, m)
+		return s.finalize(ctx, tx, m, actor)
 	}
 	holder := m.player(next.Seat)
 	if m.Mode == "bot" && next.Seat == SeatB {
@@ -500,7 +502,7 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID string) error 
 		if err := s.playBot(ctx, tx, m, next.Round); err != nil {
 			return err
 		}
-		return s.advance(ctx, tx, matchID)
+		return s.advance(ctx, tx, matchID, actor)
 	}
 	if holder == "" { // tocca a B ma l'avversario casuale non c'è ancora: nessuna scadenza
 		_, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, matchID)
@@ -510,9 +512,31 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, matchID string) error 
 		return err
 	}
 	// se il turno resta allo stesso giocatore (es. B gioca round 1 e poi 2) la scadenza non cambia
-	_, err = tx.Exec(ctx, `INSERT INTO turns (match_id, user_id, due_at) VALUES ($1, $2, $3)
+	tag, err := tx.Exec(ctx, `INSERT INTO turns (match_id, user_id, due_at) VALUES ($1, $2, $3)
 		ON CONFLICT (match_id, user_id) DO NOTHING`, matchID, holder, s.now().Add(s.TurnTimeout))
-	return err
+	if err != nil || tag.RowsAffected() == 0 || holder == actor || played == (Played{}) {
+		return err // turno invariato, o tocca a chi ha appena agito, o match appena creato
+	}
+	// il turno passa all'altro: "tocca a te", o l'invito se un amico non ha ancora accettato
+	kind := notify.KindTurn
+	if m.Mode == "friend" && m.Status == "pending" {
+		kind = notify.KindInvite
+	}
+	opp, err := nickname(ctx, tx, m.player(next.Seat.Other()))
+	if err != nil {
+		return err
+	}
+	return notify.Enqueue(ctx, tx, holder, kind, notify.Data("match_id", m.ID, "opponent", opp, "round", next.Round),
+		fmt.Sprintf("turn:%s:%s:%d%d", m.ID, holder, next.Seat, next.Round))
+}
+
+func nickname(ctx context.Context, tx pgx.Tx, userID string) (string, error) {
+	if userID == "" {
+		return "", nil
+	}
+	var n string
+	err := tx.QueryRow(ctx, `SELECT nickname FROM users WHERE id = $1`, userID).Scan(&n)
+	return n, err
 }
 
 // ---------------------------------------------------------------- dati del match

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/AntonioMuto/plof/backend/internal/game"
+	"github.com/AntonioMuto/plof/backend/internal/notify"
 	"github.com/AntonioMuto/plof/backend/internal/play"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
@@ -15,7 +16,7 @@ import (
 // finalize chiude un match completo: vincitore (spec §4.1), statistiche e testa a testa,
 // tutto nella stessa transazione (spec §11).
 // TODO: notifiche push.
-func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
+func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow, actor string) error {
 	plays, err := loadPlays(ctx, tx, m.ID, m)
 	if err != nil {
 		return err
@@ -47,6 +48,9 @@ func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
 		// i match contro il computer restano fuori da statistiche e testa a testa (spec §11)
 		return s.rewardBot(ctx, tx, m, res.Outcome)
 	}
+	if err := s.notifyResult(ctx, tx, m, res, actor); err != nil {
+		return err
+	}
 	for _, seat := range []Seat{SeatA, SeatB} {
 		st := statsFor(plays, seat)
 		st.outcome(res.Outcome, seat)
@@ -64,6 +68,38 @@ func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
 		return s.settleStakes(ctx, tx, m, res.Outcome) // nella Sfida a rubini conta solo il piatto
 	}
 	return s.reward(ctx, tx, m, res.Outcome)
+}
+
+// notifyResult avvisa della fine del match chi non l'ha appena chiuso giocando.
+func (s *Service) notifyResult(ctx context.Context, tx pgx.Tx, m *matchRow, res game.MatchResult, actor string) error {
+	for _, seat := range []Seat{SeatA, SeatB} {
+		uid := m.player(seat)
+		if uid == "" || uid == actor {
+			continue
+		}
+		won, lost := res.RoundsA, res.RoundsB
+		if seat == SeatB {
+			won, lost = lost, won
+		}
+		result := "draw"
+		switch {
+		case res.Outcome == game.Draw:
+		case (res.Outcome == game.WinA) == (seat == SeatA):
+			result = "win"
+		default:
+			result = "loss"
+		}
+		opp, err := nickname(ctx, tx, m.player(seat.Other()))
+		if err != nil {
+			return err
+		}
+		if err := notify.Enqueue(ctx, tx, uid, notify.KindResult,
+			notify.Data("match_id", m.ID, "opponent", opp, "won", won, "lost", lost, "result", result),
+			"result:"+m.ID+":"+uid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // settleStakes regola le poste della Sfida a rubini (spec §6.3): il vincitore prende il piatto
@@ -277,6 +313,16 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 				return err
 			}
 			n++
+			// entrambi avvisati: chi vince a tavolino e chi ha lasciato scadere il turno
+			for kind, uid := range map[string]string{notify.KindExpiredWin: winner, notify.KindExpiredLoss: inactive} {
+				opp, err := nickname(ctx, tx, m.player(m.seat(uid).Other()))
+				if err != nil {
+					return err
+				}
+				if err := notify.Enqueue(ctx, tx, uid, kind, notify.Data("match_id", matchID, "opponent", opp), kind+":"+matchID); err != nil {
+					return err
+				}
+			}
 			if m.Mode == "bot" {
 				return nil // nessuna statistica e nessun premio
 			}

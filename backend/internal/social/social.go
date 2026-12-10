@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/AntonioMuto/plof/backend/internal/notify"
 )
 
 var (
@@ -173,9 +175,11 @@ func (s *Service) Add(ctx context.Context, userID string, t Target) (string, *Us
 				return err
 			}
 			status = "accepted"
-			_, err := tx.Exec(ctx, `UPDATE friends SET status = 'accepted', created_at = now() WHERE user_id = $1 AND friend_id = $2`,
-				other, userID)
-			return err
+			if _, err := tx.Exec(ctx, `UPDATE friends SET status = 'accepted', created_at = now() WHERE user_id = $1 AND friend_id = $2`,
+				other, userID); err != nil {
+				return err
+			}
+			return s.notifyFriend(ctx, tx, other, userID, notify.KindFriendAccepted)
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
@@ -190,8 +194,10 @@ func (s *Service) Add(ctx context.Context, userID string, t Target) (string, *Us
 			return err
 		}
 		status = "pending"
-		_, err = tx.Exec(ctx, `INSERT INTO friends (user_id, friend_id, status) VALUES ($1, $2, 'pending')`, userID, other)
-		return err
+		if _, err = tx.Exec(ctx, `INSERT INTO friends (user_id, friend_id, status) VALUES ($1, $2, 'pending')`, userID, other); err != nil {
+			return err
+		}
+		return s.notifyFriend(ctx, tx, other, userID, notify.KindFriendRequest)
 	})
 	if err != nil {
 		return "", nil, err
@@ -199,6 +205,17 @@ func (s *Service) Add(ctx context.Context, userID string, t Target) (string, *Us
 	u := &User{ID: other}
 	err = s.pool.QueryRow(ctx, `SELECT nickname, avatar_id, now() FROM users WHERE id = $1`, other).Scan(&u.Nickname, &u.AvatarID, &u.Since)
 	return status, u, err
+}
+
+// notifyFriend avvisa to di una richiesta (o di un'accettazione) di from. Una al giorno per
+// coppia e tipo: chiedere, ritirare e richiedere non diventa un modo per tempestare di notifiche.
+func (s *Service) notifyFriend(ctx context.Context, tx pgx.Tx, to, from, kind string) error {
+	var nick string
+	if err := tx.QueryRow(ctx, `SELECT nickname FROM users WHERE id = $1`, from).Scan(&nick); err != nil {
+		return err
+	}
+	return notify.Enqueue(ctx, tx, to, kind, notify.Data("user_id", from, "opponent", nick),
+		kind+":"+from+":"+to+":"+time.Now().UTC().Format(time.DateOnly))
 }
 
 // checkFriends controlla il tetto di amici dei due giocatori (other vuoto: solo userID).

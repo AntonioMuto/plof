@@ -23,6 +23,7 @@ x-backend: &backend
     PLOF_DICT_EN: /dict/en.txt
   volumes:
     - ./dict:/dict:ro
+    - ./secrets:/secrets:ro # credenziali Firebase per le notifiche (fcm.json)
   # egress: verso Google (token di accesso) e Firebase (notifiche)
   networks: [internal, egress]
 

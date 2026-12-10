@@ -25,6 +25,9 @@ type Config struct {
 
 	DictIT string // percorso dell'elenco di parole italiano
 	DictEN string // percorso dell'elenco di parole inglese
+
+	// FCMCredentials è il file JSON dell'account di servizio Firebase; vuoto = notifiche solo nel log.
+	FCMCredentials string
 }
 
 // Dev dice se il server è in sviluppo (abilita l'accesso di prova senza Google).
@@ -40,6 +43,8 @@ func FromEnv() (*Config, error) {
 		JWTSecret:   []byte(os.Getenv("PLOF_JWT_SECRET")),
 		DictIT:      os.Getenv("PLOF_DICT_IT"),
 		DictEN:      os.Getenv("PLOF_DICT_EN"),
+
+		FCMCredentials: os.Getenv("PLOF_FCM_CREDENTIALS"),
 	}
 	var errs []error
 	var err error

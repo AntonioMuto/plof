@@ -232,6 +232,11 @@ func TestDailyChallenge(t *testing.T) {
 			t.Errorf("premio di %s: %d, atteso %d", name, got, want[name]+extra)
 		}
 	}
+	// notifiche solo ai premiati: podio (anna, bruno, carla), non a chi ha solo partecipato
+	var notified int
+	if err := a.pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE kind = 'daily_prize' AND user_id <> $1`, evaID).Scan(&notified); err != nil || notified != 3 {
+		t.Fatalf("notifiche dei premi: %d %v", notified, err)
+	}
 	lb = a.expect(200, "GET", "/v1/daily/2026-03-10/leaderboard?lang=it", dario, nil)
 	if rows := lb["rows"].([]any); lb["closed"] != true || len(rows) != 4 || rows[0].(map[string]any)["prize"].(float64) != 1000 || lb["me"] != nil {
 		t.Fatalf("classifica chiusa: %v", lb)

@@ -31,5 +31,6 @@ __pycache__/
 
 # deploy sulla VPS: dati e segreti restano sul server
 deploy/backups/
+deploy/secrets/
 deploy/dict/*
 !deploy/dict/README.md

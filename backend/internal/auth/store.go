@@ -170,7 +170,14 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 		if tag.RowsAffected() == 0 {
 			return ErrUserNotFound
 		}
-		_, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, id)
+		if _, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, id); err != nil {
+			return err
+		}
+		// niente più notifiche a un account eliminato
+		if _, err = tx.Exec(ctx, `DELETE FROM devices WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM notifications WHERE user_id = $1 AND sent_at IS NULL`, id)
 		return err
 	})
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/match"
+	"github.com/AntonioMuto/plof/backend/internal/notify"
 	"github.com/AntonioMuto/plof/backend/internal/platform/config"
 	"github.com/AntonioMuto/plof/backend/internal/platform/httpx"
 	"github.com/AntonioMuto/plof/backend/internal/platform/ratelimit"
@@ -40,6 +41,7 @@ type Server struct {
 	Daily   *daily.Service
 	Shop    *shop.Service
 	Social  *social.Service
+	Notify  *notify.Service
 	// Limiti di richieste: per IP sulle rotte di accesso, per utente sulle altre.
 	IPLimit, UserLimit *ratelimit.Limiter
 }
@@ -52,6 +54,7 @@ type Deps struct {
 	Google  auth.GoogleVerifier // nil: accesso Google non disponibile
 	Configs map[game.Lang]*game.Config
 	Dicts   map[game.Lang]*dict.Trie // una lingua senza dizionario non è giocabile
+	Pusher  notify.Pusher            // invio delle notifiche (solo il worker invia); nil = log
 	// Tune, se presente, regola i servizi prima dell'uso (es. nei test: niente conto alla rovescia).
 	Tune func(*Server)
 }
@@ -78,6 +81,8 @@ func New(d Deps) (*Server, error) {
 	socialSvc := social.NewService(d.Pool)
 	socialH := &social.Handlers{Service: socialSvc}
 	profileH := &profile.Handlers{Service: profile.NewService(d.Pool)}
+	notifySvc := notify.NewService(d.Pool, d.Pusher)
+	notifyH := &notify.Handlers{Service: notifySvc}
 	if err := bot.Sync(context.Background(), d.Pool); err != nil {
 		return nil, fmt.Errorf("bot: %w", err)
 	}
@@ -119,13 +124,14 @@ func New(d Deps) (*Server, error) {
 			shopH.Routes(r)
 			socialH.Routes(r)
 			profileH.Routes(r)
+			notifyH.Routes(r)
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, http.StatusNotFound, httpx.ErrNotFound) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusMethodNotAllowed, httpx.E(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed"))
 	})
-	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc, Daily: dailySvc, Shop: shopSvc, Social: socialSvc, IPLimit: ipLimit, UserLimit: userLimit}
+	srv := &Server{Handler: r, Play: playSvc, Match: matchSvc, Wallet: walletSvc, Daily: dailySvc, Shop: shopSvc, Social: socialSvc, Notify: notifySvc, IPLimit: ipLimit, UserLimit: userLimit}
 	if d.Tune != nil {
 		d.Tune(srv)
 	}
@@ -155,4 +161,20 @@ func LoadGameData(cfg *config.Config) (map[game.Lang]*game.Config, map[game.Lang
 		slog.Info("dizionario caricato", "lang", lang, "words", d.Len())
 	}
 	return configs, dicts, nil
+}
+
+// Pusher crea il canale di invio delle notifiche dalla configurazione: FCM se c'è il file
+// delle credenziali, altrimenti solo log.
+func Pusher(cfg *config.Config) (notify.Pusher, error) {
+	if cfg.FCMCredentials == "" {
+		if !cfg.Dev() {
+			slog.Warn("PLOF_FCM_CREDENTIALS non impostato: le notifiche push non vengono inviate")
+		}
+		return notify.LogPusher{}, nil
+	}
+	b, err := os.ReadFile(cfg.FCMCredentials)
+	if err != nil {
+		return nil, fmt.Errorf("PLOF_FCM_CREDENTIALS: %w", err)
+	}
+	return notify.NewFCM(b)
 }

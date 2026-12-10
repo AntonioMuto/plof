@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/AntonioMuto/plof/backend/internal/game"
+	"github.com/AntonioMuto/plof/backend/internal/notify"
 	"github.com/AntonioMuto/plof/backend/internal/play"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
@@ -258,8 +259,15 @@ func (s *Service) closeDay(ctx context.Context, day time.Time, lang game.Lang) (
 				"daily:"+dayString(day)+":"+string(lang)+":"+e.user); err != nil {
 				return err
 			}
+			if rank <= cut || rank <= 3 { // notifica ai premiati (spec §13.4), non a chi partecipa e basta
+				if err := notify.Enqueue(ctx, tx, e.user, notify.KindDailyPrize,
+					notify.Data("day", dayString(day), "lang", lang, "rank", rank, "rubies", prize),
+					"daily:"+dayString(day)+":"+string(lang)+":"+e.user); err != nil {
+					return err
+				}
+			}
 		}
-		// TODO: cornice "Campione del giorno" al primo (spec §4.3), notifiche push ai premiati.
+		// TODO: cornice "Campione del giorno" al primo (spec §4.3).
 		if _, err := tx.Exec(ctx, `UPDATE daily_challenges SET closed_at = now(), prizes_paid_at = now() WHERE day = $1 AND lang = $2`,
 			day, lang); err != nil {
 			return err

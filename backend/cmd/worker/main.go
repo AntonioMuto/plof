@@ -52,10 +52,36 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	srv, err := server.New(server.Deps{Config: cfg, Pool: pool, Redis: rdb, Configs: configs, Dicts: dicts})
+	pusher, err := server.Pusher(cfg)
 	if err != nil {
 		return err
 	}
+	srv, err := server.New(server.Deps{Config: cfg, Pool: pool, Redis: rdb, Configs: configs, Dicts: dicts, Pusher: pusher})
+	if err != nil {
+		return err
+	}
+
+	// le notifiche partono ogni pochi secondi: "tocca a te" non deve arrivare un minuto dopo
+	go func() {
+		t := time.NewTicker(3 * time.Second)
+		defer t.Stop()
+		for {
+			for {
+				n, err := srv.Notify.Dispatch(ctx)
+				if err != nil {
+					slog.Error("invio notifiche", "err", err)
+				}
+				if err != nil || n < srv.Notify.Batch {
+					break // coda smaltita (o errore): si riprova al prossimo giro
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -70,6 +96,11 @@ func run() error {
 			slog.Error("turni scaduti", "err", err)
 		} else if n > 0 {
 			slog.Info("match scaduti", "n", n)
+		}
+		if n, err := srv.Notify.Reminders(ctx); err != nil {
+			slog.Error("promemoria dei turni", "err", err)
+		} else if n > 0 {
+			slog.Info("promemoria accodati", "n", n)
 		}
 		if n, err := srv.Daily.Close(ctx); err != nil {
 			slog.Error("chiusura sfida giornaliera", "err", err)

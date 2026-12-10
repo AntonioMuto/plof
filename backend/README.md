@@ -7,7 +7,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | Pacchetto | Cosa fa |
 |---|---|
 | `cmd/api` | Server HTTP; `-migrate` applica le migrazioni ed esce |
-| `cmd/worker` | Job ogni minuto: turni scaduti, round abbandonati, chiusura e premi della sfida giornaliera |
+| `cmd/worker` | Job ogni minuto: turni scaduti, round abbandonati, promemoria, chiusura e premi della sfida giornaliera; invio delle notifiche ogni 3 s |
 | `cmd/plofsim` | Simulatore da riga di comando per provare il motore e tarare la distribuzione delle lettere |
 | `internal/game` | Motore puro, senza I/O: configurazione per lingua, seme, sequenza, griglia a gravità, pose, replay, percorsi, punteggio, unione, risolutore, vincitore del match, confronto parole |
 | `internal/dict` | Normalizzazione (accenti rimossi, solo A-Z), trie compatto, caricamento da elenco |
@@ -16,6 +16,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | `internal/bot` | Personaggi del computer: catalogo per lingua, strategie di costruzione per livello, scelta delle parole e dei tempi |
 | `internal/daily` | Sfida giornaliera: seme del giorno, un tentativo, classifica generale e amici, serie, chiusura con premi, archivio |
 | `internal/anticheat` | Controlli statistici sui risultati (copertura, ritmo, intervalli) prima dei premi |
+| `internal/notify` | Notifiche push: dispositivi, preferenze, coda nel database, invio FCM HTTP v1, promemoria dei turni |
 | `internal/rating` | Glicko-2 (con l'inattività che fa crescere l'incertezza) e fasce |
 | `internal/social` | Amici e richieste, blocchi, segnalazioni |
 | `internal/profile` | Profilo pubblico: statistiche, vetrina, testa a testa, ultimi match, privacy |
@@ -73,7 +74,24 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/users/{id}/head-to-head` | Bilancio con me e ultimo match (per la rivincita) |
 | GET | `/users/{id}/matches?limit=10` | Ultimi match conclusi |
 | GET | `/leaderboards/rating?lang=&scope=all\|friends&offset=` | Classifica per rating con la propria riga; nella generale solo rating non provvisori |
+| POST · DELETE | `/me/devices` · `/me/devices/{token}` | Registra `{token, platform?}` il token FCM del telefono / lo toglie all'uscita |
+| GET · PATCH | `/me/notifications` | Preferenze: `turns`, `invites`, `results`, `daily`, `social` |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
+
+### Notifiche push (spec MUL-05)
+
+- Ogni evento scrive la notifica in `notifications` nella sua stessa transazione, con una chiave
+  che impedisce i doppioni; il worker la invia a FCM entro pochi secondi. Se la transazione fallisce
+  la notifica sparisce con lei; se FCM non risponde si riprova (1, 2, 4, 8 minuti), poi si lascia.
+- Tipi: `invite` (l'amico ha giocato il round 1), `turn` (tocca a te, solo quando il turno cambia
+  giocatore), `turn_reminder` e `turn_last_call` (24 e 2 ore alla scadenza), `result` (a chi non ha
+  chiuso il match), `expired_win` / `expired_loss`, `daily_prize` (solo podio e primo 10%),
+  `friend_request`, `friend_accepted` (al massimo una al giorno per coppia).
+- Testo composto dal server nella lingua dell'interfaccia; nei dati `kind`, `match_id` e i valori
+  per aprire la schermata giusta. Tag per match: sul telefono la nuova sostituisce la vecchia.
+  Canali Android: `turns`, `results`, `daily`, `social`.
+- Mai ai bot né agli account eliminati; scartate se più vecchie di 12 ore. Un token che FCM dà per
+  non registrato viene tolto. Credenziali Firebase in `PLOF_FCM_CREDENTIALS`.
 
 ### Limiti di richieste
 
@@ -245,7 +263,7 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 ## Prossimi passi
 
-- Notifiche push; obiettivi e livelli che sbloccano oggetti (spec §7.2)
+- Obiettivi e livelli che sbloccano oggetti (spec §7.2)
 - Indice di frequenza per far preferire ai bot le parole comuni; cornice "Campione del giorno" e notifiche della sfida giornaliera
 - Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)

@@ -33,12 +33,15 @@ raggiungibili da fuori: l'unica porta aperta è quella di Caddy.
    cp .env.example .env && chmod 600 .env && nano .env
    scp ...  # dizionari in dict/it.txt e dict/en.txt
    ```
-4. **Immagine**: la CI la pubblica su `ghcr.io/antoniomuto/plof-backend` a ogni push su `main`.
+4. **Notifiche push**: nella console Firebase, *Impostazioni progetto → Account di servizio →
+   Genera nuova chiave privata*; il file va in `deploy/secrets/fcm.json` (`chmod 600`). Lo usa solo
+   il worker; senza il file le notifiche finiscono nel log.
+5. **Immagine**: la CI la pubblica su `ghcr.io/antoniomuto/plof-backend` a ogni push su `main`.
    Con il repository privato serve un login una volta sola (token GitHub con `read:packages`):
    `echo $TOKEN | docker login ghcr.io -u <utente> --password-stdin`.
    In alternativa si costruisce sulla VPS: `docker build -t plof-backend ../backend` e
    `PLOF_IMAGE=plof-backend` nel `.env`.
-5. **Avvio**: `docker compose up -d`, poi `docker compose ps` (api `healthy`) e
+6. **Avvio**: `docker compose up -d`, poi `docker compose ps` (api `healthy`) e
    `curl https://<dominio>/healthz` → `{"status":"ok"}`.
 
 ## Rilasci
