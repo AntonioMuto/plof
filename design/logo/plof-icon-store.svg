@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Icona Plof per lo store">
+  <path d="M0,0H120A0,0 0 0 1 120,0V120A0,0 0 0 1 120,120H0A0,0 0 0 1 0,120V0A0,0 0 0 1 0,0Z" fill="#0D4F4B"/>
+  <path d="M47,14L47,26" fill="none" stroke="#FFF4DC" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+  <path d="M60,10L60,26" fill="none" stroke="#FFF4DC" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+  <path d="M73,14L73,26" fill="none" stroke="#FFF4DC" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+  <path d="M40,88H80A6,6 0 0 1 86,94V98A6,6 0 0 1 80,104H40A6,6 0 0 1 34,98V94A6,6 0 0 1 40,88Z" fill="#093B38"/>
+  <path d="M47,34H73A10,10 0 0 1 83,44V74A10,10 0 0 1 73,84H47A10,10 0 0 1 37,74V44A10,10 0 0 1 47,34Z" fill="#D8C49A"/>
+  <path d="M47,34H73A10,10 0 0 1 83,44V69A10,10 0 0 1 73,79H47A10,10 0 0 1 37,69V44A10,10 0 0 1 47,34Z" fill="#FFF4DC"/>
+  <path d="M54.17 70.27Q52.64 70.27 51.99 69.81Q51.35 69.35 51.21 68.62Q51.07 67.89 51.07 67.14V49.6Q51.07 48.85 51.21 48.14Q51.35 47.42 51.99 46.97Q52.64 46.51 54.2 46.51H60.97Q62.26 46.51 63.76 47.03Q65.25 47.56 66.6 48.65Q67.94 49.74 68.79 51.37Q69.64 53 69.64 55.24Q69.64 57.45 68.79 59.09Q67.94 60.72 66.6 61.79Q65.25 62.86 63.76 63.39Q62.26 63.91 60.94 63.91H57.3V67.18Q57.3 67.93 57.16 68.64Q57.02 69.35 56.38 69.81Q55.73 70.27 54.17 70.27ZM57.3 57.69H60.97Q61.41 57.69 61.99 57.47Q62.57 57.25 63.01 56.71Q63.45 56.16 63.45 55.21Q63.45 54.5 63.11 53.93Q62.77 53.37 62.21 53.05Q61.65 52.73 60.94 52.73H57.3Z" fill="#2B2118"/>
+  <path d="M25,92L17,86" fill="none" stroke="#E5384F" stroke-width="4" stroke-linecap="round"/>
+  <path d="M95,92L103,86" fill="none" stroke="#E5384F" stroke-width="4" stroke-linecap="round"/>
+</svg>

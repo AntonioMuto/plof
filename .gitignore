@@ -1,0 +1,29 @@
+# Go
+/backend/bin/
+*.exe
+*.test
+*.out
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.cxx/
+*.keystore
+*.jks
+
+# Dizionari scaricati per le prove (la fonte definitiva è ancora da decidere)
+*.wordlist.txt
+
+# Segreti
+.env
+.env.*
+
+# Sistema
+.DS_Store
+Thumbs.db
+__pycache__/
+.venv/
