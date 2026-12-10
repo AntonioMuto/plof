@@ -56,9 +56,8 @@ raggiungibili da fuori: l'unica porta aperta è quella di Caddy.
 
 ## Rilasci
 
-La CI esegue i test, pubblica l'immagine con il tag del commit e, se nel repository ci sono i
-segreti `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` e `VPS_KNOWN_HOSTS` (`ssh-keyscan <host>`), entra
-nella VPS ed esegue `docker compose pull` + `up -d`: prima `migrate`, poi api e worker.
+La CI esegue i test e pubblica l'immagine con il tag del commit e `latest`. Il rilascio sulla VPS
+si fa a mano (niente accesso automatico di GitHub al server): prima `migrate`, poi api e worker.
 Le migrazioni devono restare compatibili con la versione precedente durante il rilascio.
 
 A mano: `cd ~/plof/deploy && git -C .. pull && docker compose pull && docker compose up -d`.
