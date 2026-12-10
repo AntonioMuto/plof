@@ -16,6 +16,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | `internal/bot` | Personaggi del computer: catalogo per lingua, strategie di costruzione per livello, scelta delle parole e dei tempi |
 | `internal/daily` | Sfida giornaliera: seme del giorno, un tentativo, classifica generale e amici, serie, chiusura con premi, archivio |
 | `internal/anticheat` | Controlli statistici sui risultati (copertura, ritmo, intervalli) prima dei premi |
+| `internal/shop` | Negozio con rotazione settimanale e sconti, acquisti in rubini, inventario, equipaggiamento |
 | `internal/wallet` | Rubini: saldo, registro dei movimenti idempotente, escrow delle poste, bonus giornaliero |
 | `internal/auth` | Accesso Google, JWT, refresh token a rotazione, profilo base, eliminazione account |
 | `internal/server` | Collega i moduli e definisce le rotte |
@@ -56,6 +57,10 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/daily/{day}/leaderboard?lang=&scope=all\|friends&offset=` | 50 righe per pagina più la propria riga; `{day}` è `AAAA-MM-GG` o `today` |
 | GET | `/daily/{day}/recap/vs-top?lang=` | Tu contro il 1°: griglie e parole affiancate (solo dopo aver giocato) |
 | POST | `/daily/{day}/replay` | `{lang}`: rigioca un giorno passato come allenamento |
+| GET | `/shop/catalog` | Tutti gli oggetti: prezzo, sconto della settimana, in evidenza, posseduto, come si sblocca |
+| POST | `/shop/buy` | `{item_id}`: compra al prezzo della settimana |
+| GET | `/me/inventory` | Oggetti posseduti (gratuiti compresi), equipaggiamento per slot, raccolta avatar |
+| POST | `/me/equip` | `{slot: tile\|table\|trail\|drop\|effect\|avatar\|frame\|title, item_id}`; `item_id` vuoto = predefinito |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
 ### Come funziona un round
@@ -127,6 +132,15 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   brevi), esclude i sospetti e paga: 1000 / 600 / 400, primo 10% 100, partecipazione 30.
   Idempotente come tutto il registro dei rubini.
 
+### Negozio (spec §6.4, §7)
+
+- Catalogo iniziale nella migrazione `00003_shop.sql`: 8 avatar gratuiti, oggetti comuni / rari / epici
+  ai prezzi indicativi della spec, leggendari non in vendita (`unlock_rule` dice come si ottengono).
+- Rotazione settimanale (lunedì UTC): 6 oggetti in evidenza, i primi due scontati del 30% e del 20%.
+  La scelta dipende solo dalla data, quindi è uguale su tutti i server.
+- Acquisto e addebito nella stessa transazione, con chiave `shop:<utente>:<oggetto>`: due richieste
+  contemporanee pagano una volta sola. L'avatar si cambia solo con uno posseduto, anche da `PATCH /me`.
+
 ### Accesso e sessioni
 
 - Access token JWT HS256 da 15 minuti; refresh token casuale da 30 giorni, salvato solo come hash.
@@ -169,7 +183,7 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 ## Prossimi passi
 
-- Rating Glicko-2 per l'abbinamento casuale, notifiche push, negozio e inventario (spec §6.4, §7)
+- Rating Glicko-2 per l'abbinamento casuale, notifiche push; obiettivi e livelli che sbloccano oggetti (spec §7.2)
 - Indice di frequenza per far preferire ai bot le parole comuni; cornice "Campione del giorno" e notifiche della sfida giornaliera
 - Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)

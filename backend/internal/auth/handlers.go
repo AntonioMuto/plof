@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -18,6 +19,8 @@ type Handlers struct {
 	Google     GoogleVerifier // nil: accesso Google non disponibile
 	RefreshTTL time.Duration
 	Dev        bool // abilita POST /auth/dev (solo sviluppo)
+	// AvatarAllowed, se presente, dice se l'utente possiede l'avatar (inventario, spec §7.4).
+	AvatarAllowed func(ctx context.Context, userID, avatarID string) (bool, error)
 }
 
 // PublicRoutes sono le rotte senza autenticazione (sotto /v1).
@@ -182,12 +185,20 @@ func (h *Handlers) updateMe(w http.ResponseWriter, r *http.Request) error {
 	case p.Nickname != nil && !nicknameRe.MatchString(*p.Nickname):
 		return httpx.E(http.StatusBadRequest, "NICKNAME_INVALID", "3-16 characters: letters, digits, '_' or '.', starting with a letter")
 	case p.AvatarID != nil && !avatarRe.MatchString(*p.AvatarID):
-		// TODO: quando esisterà l'inventario, accettare solo avatar posseduti (spec §7.4)
 		return httpx.E(http.StatusBadRequest, "AVATAR_INVALID", "invalid avatar id")
 	case p.UILang != nil && !validLang(*p.UILang), p.GameLang != nil && !validLang(*p.GameLang):
 		return httpx.E(http.StatusBadRequest, "LANG_INVALID", "language must be it or en")
 	case p.BirthYear != nil && (*p.BirthYear < 1900 || *p.BirthYear > time.Now().Year()):
 		return httpx.E(http.StatusBadRequest, "BIRTH_YEAR_INVALID", "invalid birth year")
+	}
+	if p.AvatarID != nil && h.AvatarAllowed != nil {
+		ok, err := h.AvatarAllowed(r.Context(), UserID(r.Context()), *p.AvatarID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return httpx.E(http.StatusForbidden, "AVATAR_NOT_OWNED", "avatar not owned")
+		}
 	}
 	u, err := h.Store.UpdateUser(r.Context(), UserID(r.Context()), p)
 	switch {
