@@ -14,6 +14,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/notify"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/progress"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
@@ -266,8 +267,11 @@ func (s *Service) closeDay(ctx context.Context, day time.Time, lang game.Lang) (
 					return err
 				}
 			}
+			// podio: obiettivo, e cornice "Campione del giorno" al primo (spec §4.3)
+			if err := progress.DailyRank(ctx, tx, e.user, rank); err != nil {
+				return err
+			}
 		}
-		// TODO: cornice "Campione del giorno" al primo (spec §4.3).
 		if _, err := tx.Exec(ctx, `UPDATE daily_challenges SET closed_at = now(), prizes_paid_at = now() WHERE day = $1 AND lang = $2`,
 			day, lang); err != nil {
 			return err

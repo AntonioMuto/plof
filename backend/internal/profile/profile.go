@@ -180,7 +180,13 @@ func (s *Service) Get(ctx context.Context, viewer, id string) (*Profile, error) 
 		if p.FavLetter, err = favourite(ctx, tx, uid); err != nil {
 			return err
 		}
-		p.Achievements = []string{} // obiettivi: in arrivo (spec §7.2)
+		rows, err := tx.Query(ctx, `SELECT achievement_id FROM user_achievements WHERE user_id = $1 ORDER BY unlocked_at, achievement_id`, uid)
+		if err != nil {
+			return err
+		}
+		if p.Achievements, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
 		if viewer != uid {
 			if p.HeadToHead, err = headToHead(ctx, tx, viewer, uid); err != nil {
 				return err

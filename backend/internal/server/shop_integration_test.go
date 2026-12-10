@@ -70,7 +70,7 @@ func TestShop(t *testing.T) {
 
 	inv := a.expect(200, "GET", "/v1/me/inventory", anna, nil)
 	av := inv["avatars"].(map[string]any)
-	if len(inv["items"].([]any)) != 8 || av["owned"].(float64) != 8 || av["total"].(float64) != 12 ||
+	if len(inv["items"].([]any)) != 8 || av["owned"].(float64) != 8 || av["total"].(float64) != 15 ||
 		inv["equipped"].(map[string]any)["avatar"] != "avatar-01" || inv["equipped"].(map[string]any)["tile"] != nil {
 		t.Fatalf("inventario iniziale: %v", inv)
 	}

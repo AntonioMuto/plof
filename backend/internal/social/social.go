@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/AntonioMuto/plof/backend/internal/notify"
+	"github.com/AntonioMuto/plof/backend/internal/progress"
 )
 
 var (
@@ -177,6 +178,9 @@ func (s *Service) Add(ctx context.Context, userID string, t Target) (string, *Us
 			status = "accepted"
 			if _, err := tx.Exec(ctx, `UPDATE friends SET status = 'accepted', created_at = now() WHERE user_id = $1 AND friend_id = $2`,
 				other, userID); err != nil {
+				return err
+			}
+			if err := progress.Friends(ctx, tx, userID, other); err != nil {
 				return err
 			}
 			return s.notifyFriend(ctx, tx, other, userID, notify.KindFriendAccepted)

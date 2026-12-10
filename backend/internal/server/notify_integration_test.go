@@ -30,11 +30,17 @@ func (f *fakePusher) Send(_ context.Context, m notify.Message) error {
 	return nil
 }
 
-// take restituisce e svuota i messaggi inviati.
+// take restituisce e svuota i messaggi inviati, tranne quelli di livelli e obiettivi (li
+// verifica TestProgress).
 func (f *fakePusher) take() []notify.Message {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := f.sent
+	var out []notify.Message
+	for _, m := range f.sent {
+		if m.Kind != notify.KindLevelUp && m.Kind != notify.KindAchievement {
+			out = append(out, m)
+		}
+	}
 	f.sent = nil
 	return out
 }

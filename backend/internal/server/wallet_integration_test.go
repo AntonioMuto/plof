@@ -9,9 +9,22 @@ import (
 	"testing"
 )
 
+// rubies è il saldo senza i premi di livelli e obiettivi, che i test dei rubini non controllano
+// (li verifica TestProgress).
 func rubies(a *api, tok string) int {
 	a.t.Helper()
-	return int(a.expect(200, "GET", "/v1/me/wallet", tok, nil)["rubies"].(float64))
+	return int(a.expect(200, "GET", "/v1/me/wallet", tok, nil)["rubies"].(float64)) - progressRubies(a, tok)
+}
+
+func progressRubies(a *api, tok string) int {
+	a.t.Helper()
+	id := a.expect(200, "GET", "/v1/me", tok, nil)["id"].(string)
+	var n int
+	if err := a.pool.QueryRow(context.Background(), `SELECT coalesce(sum(amount), 0) FROM wallet_tx
+		WHERE user_id = $1 AND reason IN ('level_up', 'achievement')`, id).Scan(&n); err != nil {
+		a.t.Fatal(err)
+	}
+	return n
 }
 
 func TestWalletAPI(t *testing.T) {

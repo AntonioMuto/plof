@@ -10,7 +10,7 @@ import (
 func walletOf(a *api, tok string) (rubies, locked int) {
 	a.t.Helper()
 	w := a.expect(200, "GET", "/v1/me/wallet", tok, nil)
-	return int(w["rubies"].(float64)), int(w["locked"].(float64))
+	return int(w["rubies"].(float64)) - progressRubies(a, tok), int(w["locked"].(float64))
 }
 
 // rubiesPlayer crea un giocatore che rispetta i requisiti (le regole di anzianità sono allentate nei test).
@@ -165,7 +165,8 @@ func TestRubiesRefunds(t *testing.T) {
 		t.Fatalf("bruno perde la posta: %d disponibili, %d bloccati", c, l)
 	}
 	var total int
-	_ = a.pool.QueryRow(ctx, `SELECT sum(coins + locked) FROM wallets`).Scan(&total)
+	_ = a.pool.QueryRow(ctx, `SELECT (SELECT sum(coins + locked) FROM wallets) -
+		(SELECT coalesce(sum(amount), 0) FROM wallet_tx WHERE reason IN ('level_up', 'achievement'))`).Scan(&total)
 	if total != 300+300-20 {
 		t.Fatalf("rubini totali %d: la commissione del 10%% deve uscire dal sistema", total)
 	}

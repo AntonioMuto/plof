@@ -19,6 +19,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/progress"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
@@ -322,7 +323,22 @@ func (s *Service) save(ctx context.Context, playID string, grid []game.Tile, wor
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, day, lang, userID, playID, score, longest, s.now()); err != nil {
 			return err
 		}
-		return s.bumpStreak(ctx, tx, userID, day)
+		if err := s.bumpStreak(ctx, tx, userID, day); err != nil {
+			return err
+		}
+		list := make([]string, len(words))
+		for i, w := range words {
+			list[i] = w.Word
+		}
+		if err := progress.Round(ctx, tx, userID, playID, list, score, false); err != nil {
+			return err
+		}
+		var streak int
+		if err := tx.QueryRow(ctx, `SELECT current FROM streaks WHERE user_id = $1`, userID).Scan(&streak); err != nil {
+			return err
+		}
+		// esperienza una volta al giorno, anche giocando in due lingue
+		return progress.DailyPlayed(ctx, tx, userID, dayString(day), streak)
 	})
 }
 

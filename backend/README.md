@@ -17,6 +17,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | `internal/daily` | Sfida giornaliera: seme del giorno, un tentativo, classifica generale e amici, serie, chiusura con premi, archivio |
 | `internal/anticheat` | Controlli statistici sui risultati (copertura, ritmo, intervalli) prima dei premi |
 | `internal/notify` | Notifiche push: dispositivi, preferenze, coda nel database, invio FCM HTTP v1, promemoria dei turni |
+| `internal/progress` | Esperienza, livelli e obiettivi: premi in rubini e oggetti, idempotenti, nella transazione dell'evento |
 | `internal/rating` | Glicko-2 (con l'inattività che fa crescere l'incertezza) e fasce |
 | `internal/social` | Amici e richieste, blocchi, segnalazioni |
 | `internal/profile` | Profilo pubblico: statistiche, vetrina, testa a testa, ultimi match, privacy |
@@ -76,6 +77,7 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/leaderboards/rating?lang=&scope=all\|friends&offset=` | Classifica per rating con la propria riga; nella generale solo rating non provvisori |
 | POST · DELETE | `/me/devices` · `/me/devices/{token}` | Registra `{token, platform?}` il token FCM del telefono / lo toglie all'uscita |
 | GET · PATCH | `/me/notifications` | Preferenze: `turns`, `invites`, `results`, `daily`, `social` |
+| GET | `/me/progress` | Livello, esperienza (`xp`, `level_xp`, `next_xp`) e tutti gli obiettivi, con `unlocked_at` per quelli sbloccati |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
 ### Notifiche push (spec MUL-05)
@@ -214,7 +216,22 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   giocatore non si duplica, massimo 20 al giorno.
 - Il profilo mostra solo dati di gioco: statistiche per lingua e totali, ultimi 30 giorni, contro
   gli amici, miglior round con la griglia, sfida giornaliera e serie, vetrina, raccolta di avatar e
-  tessere, lettera preferita. I match contro il computer non contano. Rating e fascia per lingua; obiettivi in arrivo.
+  tessere, lettera preferita. I match contro il computer non contano. Rating e fascia per lingua,
+  obiettivi sbloccati e livello.
+
+### Livelli e obiettivi (spec §6.2, §7.2) — valori provvisori
+
+- Esperienza: ogni round di match 10 + punti/10 (massimo 30); fine match 40 vittoria, 25 pareggio,
+  15 sconfitta; sfida giornaliera 30 al giorno. Contro il computer niente XP per i round e un terzo
+  per il risultato, solo nei primi 10 match del giorno. L'allenamento non dà esperienza.
+- Livello L con 50·L·(L−1) XP (100 per il 2, 1000 per il 5, 4500 per il 10). Ogni livello +100
+  rubini; ogni 5 livelli un oggetto (`items.unlock_rule = {"level": L}`); una notifica.
+- Obiettivi (regole nel codice, premi in `achievements`): prima vittoria, 10 e 50 vittorie (match
+  non contro il computer), parola da 8 lettere, round da 100 punti, parola con 5 vocali, 25 parole
+  con la Z, podio della sfida giornaliera, serie di 7 giorni, battere il computer di livello 6,
+  5 amici. Il primo della sfida giornaliera riceve la cornice "Campione del giorno".
+- Tutto è idempotente: `xp_events` registra ogni causa di esperienza, `user_achievements` ogni
+  obiettivo, e i rubini usano chiavi `level:` e `ach:` nel registro.
 
 ### Accesso e sessioni
 
@@ -263,7 +280,6 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 ## Prossimi passi
 
-- Obiettivi e livelli che sbloccano oggetti (spec §7.2)
-- Indice di frequenza per far preferire ai bot le parole comuni; cornice "Campione del giorno" e notifiche della sfida giornaliera
+- Indice di frequenza per far preferire ai bot le parole comuni
 - Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)

@@ -18,6 +18,8 @@ const (
 	KindDailyPrize     = "daily_prize"     // premio della sfida di ieri
 	KindFriendRequest  = "friend_request"  // richiesta di amicizia
 	KindFriendAccepted = "friend_accepted" // richiesta accettata
+	KindLevelUp        = "level_up"        // nuovo livello
+	KindAchievement    = "achievement"     // obiettivo sbloccato
 )
 
 // pref è la preferenza che controlla ciascun tipo (colonna di notify_prefs).
@@ -27,6 +29,7 @@ var pref = map[string]string{
 	KindResult: "results", KindExpiredWin: "results", KindExpiredLoss: "results",
 	KindDailyPrize:    "daily",
 	KindFriendRequest: "social", KindFriendAccepted: "social",
+	KindLevelUp: "results", KindAchievement: "results",
 }
 
 type text struct{ title, body string }
@@ -46,6 +49,8 @@ var texts = map[string]map[string]text{
 		KindDailyPrize:       {"Sfida di ieri: sei {rank}°!", "Hai vinto {rubies} rubini."},
 		KindFriendRequest:    {"Richiesta di amicizia", "{opponent} vuole essere tuo amico."},
 		KindFriendAccepted:   {"Nuovo amico", "{opponent} ha accettato la tua richiesta."},
+		KindLevelUp:          {"Livello {level}!", "Sei salito di livello: +{rubies} rubini."},
+		KindAchievement:      {"Obiettivo sbloccato!", "Hai guadagnato {rubies} rubini: guarda il tuo profilo."},
 	},
 	"en": {
 		KindTurn:             {"Your turn!", "{opponent} has played: it's your turn in round {round}."},
@@ -60,6 +65,8 @@ var texts = map[string]map[string]text{
 		KindDailyPrize:       {"Yesterday's challenge: you placed #{rank}!", "You won {rubies} rubies."},
 		KindFriendRequest:    {"Friend request", "{opponent} wants to be your friend."},
 		KindFriendAccepted:   {"New friend", "{opponent} accepted your request."},
+		KindLevelUp:          {"Level {level}!", "You levelled up: +{rubies} rubies."},
+		KindAchievement:      {"Achievement unlocked!", "You earned {rubies} rubies: check your profile."},
 	},
 }
 

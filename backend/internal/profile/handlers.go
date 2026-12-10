@@ -20,6 +20,16 @@ func (h *Handlers) Routes(r chi.Router) {
 	r.Get("/users/{id}/head-to-head", httpx.H(h.headToHead))
 	r.Get("/users/{id}/matches", httpx.H(h.matches))
 	r.Get("/leaderboards/rating", httpx.H(h.leaderboard))
+	r.Get("/me/progress", httpx.H(h.progress))
+}
+
+func (h *Handlers) progress(w http.ResponseWriter, r *http.Request) error {
+	p, err := h.Service.Progress(r.Context(), auth.UserID(r.Context()))
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, p)
+	return nil
 }
 
 func target(r *http.Request) (viewer, id string) {

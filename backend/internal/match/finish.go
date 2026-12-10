@@ -10,12 +10,12 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/notify"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/progress"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
 // finalize chiude un match completo: vincitore (spec §4.1), statistiche e testa a testa,
 // tutto nella stessa transazione (spec §11).
-// TODO: notifiche push.
 func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow, actor string) error {
 	plays, err := loadPlays(ctx, tx, m.ID, m)
 	if err != nil {
@@ -44,6 +44,9 @@ func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow, actor st
 	if _, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, m.ID); err != nil {
 		return err
 	}
+	if err := s.progress(ctx, tx, m, res.Outcome); err != nil {
+		return err
+	}
 	if m.Mode == "bot" {
 		// i match contro il computer restano fuori da statistiche e testa a testa (spec §11)
 		return s.rewardBot(ctx, tx, m, res.Outcome)
@@ -68,6 +71,33 @@ func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow, actor st
 		return s.settleStakes(ctx, tx, m, res.Outcome) // nella Sfida a rubini conta solo il piatto
 	}
 	return s.reward(ctx, tx, m, res.Outcome)
+}
+
+// progress assegna esperienza e obiettivi di fine match ai giocatori umani.
+func (s *Service) progress(ctx context.Context, tx pgx.Tx, m *matchRow, o game.Outcome) error {
+	botLevel := 0
+	if m.Mode == "bot" && m.PlayerB != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce(bot_level, 0) FROM users WHERE id = $1`, *m.PlayerB).Scan(&botLevel); err != nil {
+			return err
+		}
+	}
+	for _, seat := range []Seat{SeatA, SeatB} {
+		uid := m.player(seat)
+		if uid == "" || (m.Mode == "bot" && seat == SeatB) {
+			continue
+		}
+		r := progress.Draw
+		switch {
+		case o == game.WinA && seat == SeatA, o == game.WinB && seat == SeatB:
+			r = progress.Win
+		case o != game.Draw:
+			r = progress.Loss
+		}
+		if err := progress.Match(ctx, tx, uid, m.ID, r, botLevel, s.now()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // notifyResult avvisa della fine del match chi non l'ha appena chiuso giocando.
@@ -346,6 +376,10 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 			}
 			// chi lascia scadere il turno perde anche nel rating
 			if err := s.updateRatings(ctx, tx, m, o); err != nil {
+				return err
+			}
+			// esperienza e obiettivi della vittoria per chi è rimasto; niente per chi è sparito
+			if err := progress.Match(ctx, tx, winner, matchID, progress.Win, 0, s.now()); err != nil {
 				return err
 			}
 			// chi abbandona perde la posta, come in una sconfitta; nessun premio negli altri modi

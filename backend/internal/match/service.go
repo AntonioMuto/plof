@@ -16,6 +16,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/notify"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/progress"
 	"github.com/AntonioMuto/plof/backend/internal/rating"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
@@ -463,16 +464,24 @@ func (s *Service) saveResult(ctx context.Context, playID string, grid []game.Til
 		gridText = &s
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var matchID, player string
+		var matchID, player, mode string
+		var bot bool
 		err := tx.QueryRow(ctx, `
 			UPDATE round_plays p SET status = 'done', grid = $2, words = $3, score = $4, finished_at = now()
-			FROM rounds r WHERE p.id = $1 AND r.id = p.round_id AND p.status <> 'done'
-			RETURNING r.match_id::text, p.user_id::text`, playID, gridText, wj, score).Scan(&matchID, &player)
+			FROM rounds r, matches m, users u WHERE p.id = $1 AND r.id = p.round_id AND m.id = r.match_id
+			  AND u.id = p.user_id AND p.status <> 'done'
+			RETURNING r.match_id::text, p.user_id::text, m.mode, u.is_bot`, playID, gridText, wj, score).Scan(&matchID, &player, &mode, &bot)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // già salvato
 		}
 		if err != nil {
 			return err
+		}
+		if !bot {
+			// contro il computer l'esperienza arriva solo a fine match, con un tetto giornaliero
+			if err := progress.Round(ctx, tx, player, playID, wordList(words), score, mode != "bot"); err != nil {
+				return err
+			}
 		}
 		return s.advance(ctx, tx, matchID, player)
 	})
@@ -641,4 +650,13 @@ func loadPlayed(ctx context.Context, tx pgx.Tx, matchID string, m *matchRow) (Pl
 		}
 	}
 	return p, err
+}
+
+// wordList sono le parole trovate, per gli obiettivi.
+func wordList(words []play.Word) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = w.Word
+	}
+	return out
 }
