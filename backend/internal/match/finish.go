@@ -14,7 +14,7 @@ import (
 
 // finalize chiude un match completo: vincitore (spec §4.1), statistiche e testa a testa,
 // tutto nella stessa transazione (spec §11).
-// TODO: rating Glicko-2 per i match casuali, notifiche push.
+// TODO: notifiche push.
 func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
 	plays, err := loadPlays(ctx, tx, m.ID, m)
 	if err != nil {
@@ -55,6 +55,9 @@ func (s *Service) finalize(ctx context.Context, tx pgx.Tx, m *matchRow) error {
 		}
 	}
 	if err := addHeadToHead(ctx, tx, m, res.Outcome); err != nil {
+		return err
+	}
+	if err := s.updateRatings(ctx, tx, m, res.Outcome); err != nil {
 		return err
 	}
 	if m.Stake > 0 {
@@ -293,6 +296,10 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 				}
 			}
 			if err := addHeadToHead(ctx, tx, m, o); err != nil {
+				return err
+			}
+			// chi lascia scadere il turno perde anche nel rating
+			if err := s.updateRatings(ctx, tx, m, o); err != nil {
 				return err
 			}
 			// chi abbandona perde la posta, come in una sconfitta; nessun premio negli altri modi

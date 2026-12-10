@@ -16,6 +16,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 | `internal/bot` | Personaggi del computer: catalogo per lingua, strategie di costruzione per livello, scelta delle parole e dei tempi |
 | `internal/daily` | Sfida giornaliera: seme del giorno, un tentativo, classifica generale e amici, serie, chiusura con premi, archivio |
 | `internal/anticheat` | Controlli statistici sui risultati (copertura, ritmo, intervalli) prima dei premi |
+| `internal/rating` | Glicko-2 (con l'inattività che fa crescere l'incertezza) e fasce |
 | `internal/social` | Amici e richieste, blocchi, segnalazioni |
 | `internal/profile` | Profilo pubblico: statistiche, vetrina, testa a testa, ultimi match, privacy |
 | `internal/shop` | Negozio con rotazione settimanale e sconti, acquisti in rubini, inventario, equipaggiamento |
@@ -71,6 +72,7 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/users/{id}/profile` | Profilo pubblico (`me` per il proprio); se privato, a chi non è amico solo l'intestazione |
 | GET | `/users/{id}/head-to-head` | Bilancio con me e ultimo match (per la rivincita) |
 | GET | `/users/{id}/matches?limit=10` | Ultimi match conclusi |
+| GET | `/leaderboards/rating?lang=&scope=all\|friends&offset=` | Classifica per rating con la propria riga; nella generale solo rating non provvisori |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
 ### Come funziona un round
@@ -151,6 +153,18 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
 - Acquisto e addebito nella stessa transazione, con chiave `shop:<utente>:<oggetto>`: due richieste
   contemporanee pagano una volta sola. L'avatar si cambia solo con uno posseduto, anche da `PATCH /me`.
 
+### Rating e abbinamento (spec §4, §6.3, MUL-02)
+
+- Glicko-2 per lingua, aggiornato nella transazione che chiude il match; verificato sull'esempio
+  del documento di Glickman. Contano solo i match con avversario casuale (anche la Sfida a rubini),
+  compresi quelli persi lasciando scadere il turno; amici e bot no.
+- Ogni settimana senza giocare fa crescere l'incertezza (RD). Con RD sopra 150 il rating è
+  provvisorio e non entra nella classifica generale.
+- Fasce (provvisorie): bronzo < 1450 ≤ argento < 1650 ≤ oro < 1850 ≤ diamante.
+- Abbinamento: si entra nel match in attesa con il rating più vicino, entro 150 punti più 100 per
+  ogni ora d'attesa; dopo 6 ore un match casuale accetta chiunque. La Sfida a rubini abbina solo
+  giocatori della stessa fascia, anche dopo lunghe attese.
+
 ### Social e profili (spec §7.5, §8.3)
 
 - Un'amicizia è una riga di `friends` (chi chiede → chi riceve), `pending` finché non è accettata.
@@ -160,7 +174,7 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   giocatore non si duplica, massimo 20 al giorno.
 - Il profilo mostra solo dati di gioco: statistiche per lingua e totali, ultimi 30 giorni, contro
   gli amici, miglior round con la griglia, sfida giornaliera e serie, vetrina, raccolta di avatar e
-  tessere, lettera preferita. I match contro il computer non contano. Rating e obiettivi: in arrivo.
+  tessere, lettera preferita. I match contro il computer non contano. Rating e fascia per lingua; obiettivi in arrivo.
 
 ### Accesso e sessioni
 
@@ -204,7 +218,7 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 
 ## Prossimi passi
 
-- Rating Glicko-2 per l'abbinamento casuale, notifiche push; obiettivi e livelli che sbloccano oggetti (spec §7.2)
+- Notifiche push; obiettivi e livelli che sbloccano oggetti (spec §7.2)
 - Indice di frequenza per far preferire ai bot le parole comuni; cornice "Campione del giorno" e notifiche della sfida giornaliera
 - Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)

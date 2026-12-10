@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/AntonioMuto/plof/backend/internal/rating"
 )
 
 var (
@@ -87,7 +90,8 @@ type Daily struct {
 // Profile è il profilo completo.
 type Profile struct {
 	Header
-	Stats        map[string]Stats   `json:"stats,omitempty"` // it, en, total
+	Stats        map[string]Stats   `json:"stats,omitempty"`   // it, en, total
+	Ratings      map[string]Rating  `json:"ratings,omitempty"` // per lingua
 	Last30       *Period            `json:"last_30_days,omitempty"`
 	VsFriends    *Period            `json:"vs_friends,omitempty"`
 	BestRound    *Record            `json:"best_round,omitempty"`
@@ -155,6 +159,9 @@ func (s *Service) Get(ctx context.Context, viewer, id string) (*Profile, error) 
 		if p.Stats, err = stats(ctx, tx, uid); err != nil {
 			return err
 		}
+		if p.Ratings, err = ratings(ctx, tx, uid); err != nil {
+			return err
+		}
 		if p.Last30, err = period(ctx, tx, uid, `m.finished_at > $2`, s.now().AddDate(0, 0, -30)); err != nil {
 			return err
 		}
@@ -182,6 +189,38 @@ func (s *Service) Get(ctx context.Context, viewer, id string) (*Profile, error) 
 		return nil
 	})
 	return p, err
+}
+
+// Rating è il rating di una lingua con la fascia (spec §7.5).
+type Rating struct {
+	Rating      int         `json:"rating"`
+	RD          int         `json:"rating_dev"`
+	Tier        rating.Tier `json:"tier"`
+	Provisional bool        `json:"provisional"` // poche partite: il valore è ancora incerto
+}
+
+func ratingView(r, rd float64) Rating {
+	return Rating{Rating: int(math.Round(r)), RD: int(math.Round(rd)), Tier: rating.TierOf(r), Provisional: rd > rating.ProvisionalRD}
+}
+
+func ratings(ctx context.Context, q querier, uid string) (map[string]Rating, error) {
+	rows, err := q.Query(ctx, `SELECT lang, rating, rating_dev FROM ratings WHERE user_id = $1`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Rating{}
+	for rows.Next() {
+		var (
+			lang  string
+			r, rd float64
+		)
+		if err := rows.Scan(&lang, &r, &rd); err != nil {
+			return nil, err
+		}
+		out[lang] = ratingView(r, rd)
+	}
+	return out, rows.Err()
 }
 
 func rate(w, n int) float64 {

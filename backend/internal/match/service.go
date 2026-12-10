@@ -15,6 +15,7 @@ import (
 	"github.com/AntonioMuto/plof/backend/internal/dict"
 	"github.com/AntonioMuto/plof/backend/internal/game"
 	"github.com/AntonioMuto/plof/backend/internal/play"
+	"github.com/AntonioMuto/plof/backend/internal/rating"
 	"github.com/AntonioMuto/plof/backend/internal/wallet"
 )
 
@@ -70,6 +71,8 @@ type Service struct {
 	StaleAfter  time.Duration // un round avviato e mai chiuso viene chiuso d'ufficio dopo questo tempo
 	Rewards     wallet.Rewards
 	Rubies      RubiesRules
+	Rating      rating.Config
+	Matchmaking Matchmaking
 }
 
 // NewService crea il servizio e si registra per la chiusura dei round dei match.
@@ -78,6 +81,7 @@ func NewService(pool *pgxpool.Pool, ps *play.Service, configs map[game.Lang]*gam
 		pool: pool, play: ps, configs: configs, dicts: dicts, now: time.Now,
 		TurnTimeout: 48 * time.Hour, MaxActive: 20, StaleAfter: 10 * time.Minute,
 		Rewards: wallet.DefaultRewards(), Rubies: DefaultRubiesRules(),
+		Rating: rating.DefaultConfig(), Matchmaking: DefaultMatchmaking(),
 	}
 	ps.OnFinish(play.KindMatch, s.onPlayFinished)
 	return s
@@ -224,15 +228,26 @@ func (s *Service) resolveOpponent(ctx context.Context, tx pgx.Tx, userID string,
 }
 
 // joinRandom cerca un match in attesa di avversario, con la stessa modalità, lingua e posta, in cui
-// chi l'ha creato ha già giocato il round 1 (così chi entra può giocare subito).
-// Nella Sfida a rubini esclude anche gli amici e chi si è già sfidato nelle ultime 24 ore (spec §6.3).
-// TODO: preferire avversari di livello simile quando ci sarà il rating Glicko-2 (spec §4);
-// escludere stesso dispositivo e stessa rete quando ci saranno quei dati.
+// chi l'ha creato ha già giocato il round 1 (così chi entra può giocare subito), preferendo il
+// rating più vicino entro la finestra di Matchmaking.
+// Nella Sfida a rubini esclude anche gli amici e chi si è già sfidato nelle ultime 24 ore, e
+// abbina solo giocatori della stessa fascia (spec §6.3).
+// TODO: escludere stesso dispositivo e stessa rete quando ci saranno quei dati.
 func (s *Service) joinRandom(ctx context.Context, tx pgx.Tx, userID string, req CreateRequest) (string, error) {
+	me, err := myRating(ctx, tx, userID, req.Lang)
+	if err != nil {
+		return "", err
+	}
+	mm := s.Matchmaking
 	var id string
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		SELECT m.id::text FROM matches m
+		LEFT JOIN ratings ra ON ra.user_id = m.player_a AND ra.lang = m.lang
+		CROSS JOIN LATERAL (SELECT abs(coalesce(ra.rating, 1500) - $6) AS diff,
+			extract(epoch FROM ($7 - m.created_at)) / 3600 AS hours) x
 		WHERE m.mode = $3 AND m.lang = $1 AND m.stake = $4 AND m.status = 'pending' AND m.player_b IS NULL
+		  AND (x.diff <= $8 + $9 * x.hours OR ($3 = 'random' AND x.hours >= $10))
+		  AND ($3 <> 'rubies' OR `+rating.TierSQL("coalesce(ra.rating, 1500)")+` = `+rating.TierSQL("$6::float8")+`)
 		  AND m.player_a <> $2
 		  AND EXISTS (SELECT 1 FROM round_plays p JOIN rounds r ON r.id = p.round_id
 		              WHERE r.match_id = m.id AND r.round_no = 1 AND p.user_id = m.player_a AND p.status = 'done')
@@ -244,9 +259,10 @@ func (s *Service) joinRandom(ctx context.Context, tx pgx.Tx, userID string, req 
 		      AND NOT EXISTS (SELECT 1 FROM matches x
 		              WHERE x.mode = 'rubies' AND x.created_at > $5
 		                AND ((x.player_a = m.player_a AND x.player_b = $2) OR (x.player_a = $2 AND x.player_b = m.player_a)))))
-		ORDER BY m.created_at
+		ORDER BY x.diff, m.created_at
 		LIMIT 1
-		FOR UPDATE OF m SKIP LOCKED`, req.Lang, userID, req.Mode, req.Stake, s.now().Add(-s.Rubies.RepeatWindow)).Scan(&id)
+		FOR UPDATE OF m SKIP LOCKED`, req.Lang, userID, req.Mode, req.Stake, s.now().Add(-s.Rubies.RepeatWindow),
+		me, s.now(), mm.Window, mm.PerHour, mm.OpenAfter.Hours()).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}

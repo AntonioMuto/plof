@@ -102,6 +102,11 @@ func TestRubiesChallenge(t *testing.T) {
 	if j := a.expect(201, "POST", "/v1/matches", bruno, map[string]any{"lang": "it", "mode": "rubies", "stake": 50}); j["id"] == m2["id"] {
 		t.Fatal("anna e bruno riabbinati entro 24 ore")
 	}
+	// la Sfida appena chiusa ha spostato il rating di anna (forse in un'altra fascia):
+	// qui si verifica solo la regola delle 24 ore, quindi si riparte tutti da 1500
+	if _, err := a.pool.Exec(ctx, `DELETE FROM ratings`); err != nil {
+		t.Fatal(err)
+	}
 	carla := rubiesPlayer(a, "carla")
 	if j := a.expect(201, "POST", "/v1/matches", carla, map[string]any{"lang": "it", "mode": "rubies", "stake": 50}); j["id"] != m2["id"] {
 		t.Fatalf("carla doveva entrare nella Sfida di anna: %v", j)

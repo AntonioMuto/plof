@@ -19,6 +19,7 @@ func (h *Handlers) Routes(r chi.Router) {
 	r.Get("/users/{id}/profile", httpx.H(h.profile))
 	r.Get("/users/{id}/head-to-head", httpx.H(h.headToHead))
 	r.Get("/users/{id}/matches", httpx.H(h.matches))
+	r.Get("/leaderboards/rating", httpx.H(h.leaderboard))
 }
 
 func target(r *http.Request) (viewer, id string) {
@@ -79,4 +80,37 @@ func apiErr(err error) error {
 		return httpx.E(http.StatusForbidden, "PROFILE_PRIVATE", "profile visible to friends only")
 	}
 	return err
+}
+
+func (h *Handlers) leaderboard(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	lang := q.Get("lang")
+	if lang == "" {
+		lang = "it"
+	}
+	if lang != "it" && lang != "en" {
+		return httpx.E(http.StatusBadRequest, "LANG_INVALID", "language must be it or en")
+	}
+	scope := q.Get("scope")
+	switch scope {
+	case "":
+		scope = "all"
+	case "all", "friends":
+	default:
+		return httpx.E(http.StatusBadRequest, "BAD_REQUEST", "scope must be all or friends")
+	}
+	offset := 0
+	if o := q.Get("offset"); o != "" {
+		n, err := strconv.Atoi(o)
+		if err != nil || n < 0 {
+			return httpx.E(http.StatusBadRequest, "BAD_REQUEST", "invalid offset")
+		}
+		offset = n
+	}
+	b, err := h.Service.Leaderboard(r.Context(), auth.UserID(r.Context()), lang, scope, offset)
+	if err != nil {
+		return apiErr(err)
+	}
+	httpx.JSON(w, http.StatusOK, b)
+	return nil
 }
