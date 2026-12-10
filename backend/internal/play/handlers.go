@@ -63,6 +63,16 @@ func (h *Handlers) place(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return apiErr(err)
 	}
+	// solo le pose che il client non conosce: quella confermata e le automatiche successive
+	// (chi chiede la posa i conosce già tutte le precedenti). Senza, ogni risposta ripeterebbe
+	// l'intera lista e il traffico di un round crescerebbe col quadrato delle pose.
+	delta := v.Placements[:0:0]
+	for _, p := range v.Placements {
+		if p.Index >= *req.Index {
+			delta = append(delta, p)
+		}
+	}
+	v.Placements = delta
 	httpx.JSON(w, http.StatusOK, v)
 	return nil
 }
@@ -78,7 +88,14 @@ func (h *Handlers) words(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return apiErr(err)
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"results": res, "play": v})
+	// risposta snella: niente percorsi e tempi (li ha mandati il client), niente griglia
+	out := make([]WordOut, len(res))
+	for i, s := range res {
+		out[i] = WordOut{Word: s.Word, Verdict: s.Verdict, Reason: s.Reason, Points: s.Points}
+	}
+	httpx.JSON(w, http.StatusOK, SubmitOut{Results: out, Play: PlayBrief{
+		Phase: v.Phase, Score: v.Score, WordsFound: v.WordsFound, LinkEndsAt: v.LinkEndsAt, ServerTime: v.ServerTime,
+	}})
 	return nil
 }
 

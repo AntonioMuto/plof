@@ -75,6 +75,18 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/leaderboards/rating?lang=&scope=all\|friends&offset=` | Classifica per rating con la propria riga; nella generale solo rating non provvisori |
 | GET | `/healthz` | Fuori da `/v1`: controlla database e Redis |
 
+### Risposte leggere
+
+- gzip sulle risposte JSON (OkHttp lo gestisce da solo): il catalogo passa da 5,8 KB a 0,8 KB.
+- ETag su tutte le GET autenticate: il client rimanda `If-None-Match` e, se nulla è cambiato,
+  riceve 304 senza corpo (lista match, stato del giorno, negozio, bot, profili).
+- `POST /plays/{id}/place` restituisce solo le pose nuove (quella confermata e le automatiche
+  successive), non l'elenco intero: circa 390 byte a posa, 10 KB per costruire una griglia.
+  `GET /plays/{id}` resta completo per riprendere dopo un'interruzione.
+- `POST /plays/{id}/words` restituisce solo parola, esito, motivo e punti, più `play` ridotto a
+  fase, punteggio, parole trovate, fine dell'unione e ora del server.
+- Gli orari del round sono in UTC al millisecondo; `auto` delle pose compare solo se vero.
+
 ### Come funziona un round
 
 1. `POST /practice` risponde con la tessera corrente, l'anteprima e `deadline` (3 s).

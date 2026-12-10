@@ -88,6 +88,9 @@ func New(d Deps) (*Server, error) {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(20*time.Second))
+	// gzip per le risposte JSON (dal client Android con OkHttp è trasparente); le piccole
+	// risposte del round restano comunque sotto la soglia di convenienza
+	r.Use(middleware.Compress(5, "application/json"))
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		status, code := "ok", http.StatusOK
 		if d.Pool.Ping(r.Context()) != nil || d.Redis.Ping(r.Context()).Err() != nil {
@@ -98,7 +101,7 @@ func New(d Deps) (*Server, error) {
 	r.Route("/v1", func(r chi.Router) {
 		authH.PublicRoutes(r)
 		r.Group(func(r chi.Router) {
-			r.Use(tokens.Middleware)
+			r.Use(tokens.Middleware, httpx.ETag)
 			authH.Routes(r)
 			playH.Routes(r)
 			matchH.Routes(r)

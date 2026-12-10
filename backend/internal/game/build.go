@@ -13,10 +13,10 @@ var (
 
 // Placement è la posa di una tessera.
 type Placement struct {
-	Index  int  `json:"index"`  // posizione nella sequenza (0..24)
-	Column int  `json:"column"` // colonna scelta (o estratta, se automatica)
-	Cell   int  `json:"cell"`   // cella occupata
-	Auto   bool `json:"auto"`   // posa automatica per tempo scaduto
+	Index  int  `json:"index"`          // posizione nella sequenza (0..24)
+	Column int  `json:"column"`         // colonna scelta (o estratta, se automatica)
+	Cell   int  `json:"cell"`           // cella occupata
+	Auto   bool `json:"auto,omitempty"` // posa automatica per tempo scaduto
 }
 
 // Build è la fase di costruzione di un round (spec §3.1).
