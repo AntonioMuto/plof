@@ -11,8 +11,11 @@ import (
 
 // Config è la configurazione del processo.
 type Config struct {
-	Env  string // dev, staging, prod
-	Addr string // indirizzo di ascolto, es. :8080
+	Env string // dev, staging, prod
+	// TestLogin abilita POST /v1/auth/dev anche fuori da dev, per provare l'app sulla VPS prima
+	// di configurare Google. Vietato in prod.
+	TestLogin bool
+	Addr      string // indirizzo di ascolto, es. :8080
 
 	DatabaseURL string
 	RedisURL    string
@@ -45,6 +48,7 @@ func FromEnv() (*Config, error) {
 		DictEN:      os.Getenv("PLOF_DICT_EN"),
 
 		FCMCredentials: os.Getenv("PLOF_FCM_CREDENTIALS"),
+		TestLogin:      os.Getenv("PLOF_TEST_LOGIN") == "true",
 	}
 	var errs []error
 	var err error
@@ -70,8 +74,11 @@ func FromEnv() (*Config, error) {
 	if len(c.JWTSecret) < 32 {
 		errs = append(errs, errors.New("PLOF_JWT_SECRET deve avere almeno 32 caratteri"))
 	}
-	if !c.Dev() && len(c.GoogleClientIDs) == 0 {
-		errs = append(errs, errors.New("PLOF_GOOGLE_CLIENT_IDS mancante (obbligatorio fuori da dev)"))
+	if c.TestLogin && c.Env == "prod" {
+		errs = append(errs, errors.New("PLOF_TEST_LOGIN non è ammesso con PLOF_ENV=prod"))
+	}
+	if !c.Dev() && !c.TestLogin && len(c.GoogleClientIDs) == 0 {
+		errs = append(errs, errors.New("PLOF_GOOGLE_CLIENT_IDS mancante (obbligatorio fuori da dev, salvo PLOF_TEST_LOGIN)"))
 	}
 	return c, errors.Join(errs...)
 }

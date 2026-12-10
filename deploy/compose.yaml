@@ -21,6 +21,8 @@ x-backend: &backend
     PLOF_REDIS_URL: redis://:${REDIS_PASSWORD:?manca REDIS_PASSWORD}@redis:6379/0
     PLOF_DICT_IT: /dict/it.txt
     PLOF_DICT_EN: /dict/en.txt
+    # il caricamento dei dizionari arriva a ~150 MB prima di scendere a ~20: il GC resta sotto il limite
+    GOMEMLIMIT: 200MiB
   volumes:
     - ./dict:/dict:ro
     - ./secrets:/secrets:ro # credenziali Firebase per le notifiche (fcm.json)
@@ -65,8 +67,9 @@ services:
     logging: *logging
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
-      PLOF_DOMAIN: ${PLOF_DOMAIN:?manca PLOF_DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL:?manca ACME_EMAIL}
+      # ":80" = solo HTTP sull'indirizzo IP (fase di prova); un dominio = HTTPS automatico
+      PLOF_DOMAIN: ${PLOF_DOMAIN:-:80}
+      ACME_EMAIL: ${ACME_EMAIL:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

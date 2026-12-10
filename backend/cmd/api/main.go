@@ -92,6 +92,9 @@ func run(migrateOnly bool) error {
 	errc := make(chan error, 1)
 	go func() {
 		slog.Info("in ascolto", "addr", cfg.Addr, "env", cfg.Env)
+		if cfg.TestLogin {
+			slog.Warn("accesso di prova attivo (PLOF_TEST_LOGIN): chiunque può creare account senza Google")
+		}
 		errc <- srv.ListenAndServe()
 	}()
 	select {

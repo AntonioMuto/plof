@@ -74,7 +74,7 @@ func New(d Deps) (*Server, error) {
 	shopSvc := shop.NewService(d.Pool)
 	authH := &auth.Handlers{
 		Store: users, Tokens: tokens, Google: d.Google,
-		RefreshTTL: d.Config.RefreshTTL, Dev: d.Config.Dev(),
+		RefreshTTL: d.Config.RefreshTTL, Dev: d.Config.Dev(), TestLogin: d.Config.TestLogin,
 		AvatarAllowed: shopSvc.AvatarAllowed,
 	}
 	shopH := &shop.Handlers{Service: shopSvc}

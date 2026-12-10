@@ -1,6 +1,8 @@
-# Reverse proxy con HTTPS automatico (Let's Encrypt) davanti alle repliche dell'API (spec §10.5).
+# Reverse proxy davanti alle repliche dell'API (spec §10.5).
+# PLOF_DOMAIN=":80": solo HTTP sull'indirizzo IP della VPS (fase di prova, senza dominio).
+# PLOF_DOMAIN=api.dominio.it: HTTPS automatico con Let's Encrypt (serve ACME_EMAIL).
 {
-	email {$ACME_EMAIL}
+	email {$ACME_EMAIL:admin@localhost}
 	servers {
 		protocols h1 h2 h3
 	}

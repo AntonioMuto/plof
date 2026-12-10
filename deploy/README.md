@@ -25,8 +25,13 @@ raggiungibili da fuori: l'unica porta aperta è quella di Caddy.
    curl -fsSL https://get.docker.com | sh && usermod -aG docker plof
    ```
    Attenzione: Docker scavalca ufw per le porte pubblicate; qui sono pubblicate solo 80 e 443.
-2. **DNS**: un record A (e AAAA) del dominio dell'API verso la VPS, prima del primo avvio
-   (serve a Let's Encrypt).
+2. **Indirizzo**: per ora niente dominio. Con `PLOF_DOMAIN=:80` (il valore di `.env.example`)
+   l'API risponde in HTTP su `http://<IP della VPS>`, e l'app di prova entra con
+   `PLOF_TEST_LOGIN=true` senza Google. In HTTP i dati viaggiano in chiaro: va bene solo per le
+   prove. Quando c'è un dominio: record A (e AAAA) verso la VPS, poi nel `.env`
+   `PLOF_DOMAIN=api.tuodominio.it` e `ACME_EMAIL`, e `docker compose up -d caddy`: Caddy ottiene
+   da solo il certificato HTTPS. Prima della pubblicazione: `PLOF_ENV=prod`, niente
+   `PLOF_TEST_LOGIN` e `PLOF_GOOGLE_CLIENT_IDS` compilato.
 3. **Codice e configurazione**, come utente `plof`:
    ```sh
    git clone https://github.com/AntonioMuto/plof.git ~/plof && cd ~/plof/deploy
@@ -39,14 +44,15 @@ raggiungibili da fuori: l'unica porta aperta è quella di Caddy.
    ```
 4. **Notifiche push**: nella console Firebase, *Impostazioni progetto → Account di servizio →
    Genera nuova chiave privata*; il file va in `deploy/secrets/fcm.json` (`chmod 600`). Lo usa solo
-   il worker; senza il file le notifiche finiscono nel log.
+   il worker. Poi nel `.env` `PLOF_FCM_CREDENTIALS=/secrets/fcm.json`; vuoto, le notifiche
+   finiscono nel log.
 5. **Immagine**: la CI la pubblica su `ghcr.io/antoniomuto/plof-backend` a ogni push su `main`.
    Con il repository privato serve un login una volta sola (token GitHub con `read:packages`):
    `echo $TOKEN | docker login ghcr.io -u <utente> --password-stdin`.
    In alternativa si costruisce sulla VPS: `docker build -t plof-backend ../backend` e
    `PLOF_IMAGE=plof-backend` nel `.env`.
 6. **Avvio**: `docker compose up -d`, poi `docker compose ps` (api `healthy`) e
-   `curl https://<dominio>/healthz` → `{"status":"ok"}`.
+   `curl http://<IP>/healthz` (o `https://<dominio>/healthz`) → `{"status":"ok"}`.
 
 ## Rilasci
 

@@ -18,7 +18,10 @@ type Handlers struct {
 	Tokens     *Tokens
 	Google     GoogleVerifier // nil: accesso Google non disponibile
 	RefreshTTL time.Duration
-	Dev        bool // abilita POST /auth/dev (solo sviluppo)
+	Dev        bool // abilita POST /auth/dev con qualunque nome (solo sviluppo)
+	// TestLogin abilita POST /auth/dev fuori da dev (prove sulla VPS): l'app genera un
+	// identificativo casuale lungo, così un account di prova non si indovina.
+	TestLogin bool
 	// AvatarAllowed, se presente, dice se l'utente possiede l'avatar (inventario, spec §7.4).
 	AvatarAllowed func(ctx context.Context, userID, avatarID string) (bool, error)
 }
@@ -28,7 +31,7 @@ func (h *Handlers) PublicRoutes(r chi.Router) {
 	r.Post("/auth/google", httpx.H(h.loginGoogle))
 	r.Post("/auth/refresh", httpx.H(h.refresh))
 	r.Post("/auth/logout", httpx.H(h.logout))
-	if h.Dev {
+	if h.Dev || h.TestLogin {
 		r.Post("/auth/dev", httpx.H(h.loginDev))
 	}
 }
@@ -77,6 +80,9 @@ func (h *Handlers) loginDev(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.Name == "" {
 		return httpx.E(http.StatusBadRequest, "BAD_REQUEST", "name required")
+	}
+	if !h.Dev && (len(req.Name) < 16 || len(req.Name) > 64) {
+		return httpx.E(http.StatusBadRequest, "BAD_REQUEST", "name must be 16-64 characters")
 	}
 	return h.login(w, r, "dev:"+req.Name, req.UILang)
 }
