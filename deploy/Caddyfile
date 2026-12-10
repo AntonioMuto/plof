@@ -1,0 +1,43 @@
+# Reverse proxy con HTTPS automatico (Let's Encrypt) davanti alle repliche dell'API (spec §10.5).
+{
+	email {$ACME_EMAIL}
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+{$PLOF_DOMAIN} {
+	# l'API comprime già il JSON: Caddy comprime solo ciò che arriva non compresso
+	encode zstd gzip
+
+	request_body {
+		max_size 256KB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	reverse_proxy {
+		# tutte le repliche del servizio "api", ritrovate via DNS di Docker
+		dynamic a api 8080 {
+			refresh 10s
+		}
+		lb_policy least_conn
+		lb_retries 2
+		health_uri /healthz
+		health_interval 10s
+		# l'IP del client lo decide Caddy: le intestazioni mandate dal client non contano
+		# (servono al rate limiting per IP)
+		header_up X-Real-IP {remote_host}
+		header_up -True-Client-IP
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

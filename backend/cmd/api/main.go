@@ -2,6 +2,7 @@
 //
 //	plof-api            avvia il server
 //	plof-api -migrate   applica le migrazioni ed esce (passo separato prima del rilascio)
+//	plof-api -health    controlla /healthz del server locale (healthcheck di Docker)
 //
 // Configurazione nelle variabili PLOF_* (vedi internal/platform/config e backend/README.md).
 package main
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,7 +31,11 @@ import (
 
 func main() {
 	migrateOnly := flag.Bool("migrate", false, "applica le migrazioni ed esce")
+	health := flag.Bool("health", false, "controlla /healthz del server locale ed esce")
 	flag.Parse()
+	if *health {
+		os.Exit(checkHealth())
+	}
 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	if err := run(*migrateOnly); err != nil {
@@ -100,6 +106,29 @@ func run(migrateOnly bool) error {
 		return err
 	}
 	return nil
+}
+
+// checkHealth interroga il server in ascolto su PLOF_ADDR: l'immagine non ha curl né shell.
+func checkHealth() int {
+	addr := os.Getenv("PLOF_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+	c := &http.Client{Timeout: 3 * time.Second}
+	res, err := c.Get("http://" + addr + "/healthz")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "healthz:", res.Status)
+		return 1
+	}
+	return 0
 }
 
 func newHandler(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) (http.Handler, error) {

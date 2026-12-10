@@ -207,6 +207,11 @@ set -a; . ./.env; set +a
 go run ./cmd/api
 ```
 
+## Docker e VPS
+
+`backend/Dockerfile` produce un'unica immagine (distroless, utente non root) con `plof-api` e
+`plof-worker`. Compose, Caddy, backup e procedura di installazione sono in [`deploy/`](../deploy/README.md).
+
 ## Test
 
 ```sh
@@ -234,4 +239,3 @@ e un round completo via HTTP. La CI (`.github/workflows/backend.yml`) esegue tut
 - Indice di frequenza per far preferire ai bot le parole comuni; cornice "Campione del giorno" e notifiche della sfida giornaliera
 - Rate limiting per utente e IP; Play Integrity per i round che danno rubini o classifica (spec §5)
 - Dizionari italiano e inglese puliti, con indice di frequenza (spec §14)
-- Dockerfile e Docker Compose per la VPS (spec §10.5)

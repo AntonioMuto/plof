@@ -28,3 +28,8 @@ captures/
 Thumbs.db
 __pycache__/
 .venv/
+
+# deploy sulla VPS: dati e segreti restano sul server
+deploy/backups/
+deploy/dict/*
+!deploy/dict/README.md
