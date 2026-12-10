@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Plof!</string>
+    <string name="tagline">Drop the letters. Link the words.</string>
+    <string name="hello">Hi, %1$s</string>
+    <string name="connecting">Connecting…</string>
+    <string name="practice">Practice</string>
+    <string name="practice_sub">A round on your own, no rubies at stake</string>
+    <string name="game_lang">Word language</string>
+    <string name="lang_it">Italiano</string>
+    <string name="lang_en">English</string>
+    <string name="server">Test server</string>
+    <string name="server_hint">e.g. http://192.168.1.10:8080</string>
+    <string name="save">Save</string>
+    <string name="retry">Retry</string>
+    <string name="error_network">Can\'t reach the server. Check the connection and the server address.</string>
+    <string name="error_generic">Something went wrong (%1$s).</string>
+    <string name="next">Next</string>
+    <string name="tap_column">Tap a column</string>
+    <string name="get_ready">Get ready to link!</string>
+    <string name="go">Go!</string>
+    <string name="link_hint">Drag across touching letters</string>
+    <string name="points_short">%1$d pts</string>
+    <plurals name="words_count">
+        <item quantity="one">%1$d word</item>
+        <item quantity="other">%1$d words</item>
+    </plurals>
+    <string name="finish">Finish</string>
+    <string name="round_over">Round over</string>
+    <string name="your_score">Your score</string>
+    <string name="found_of">You found %1$d of %2$d words</string>
+    <string name="possible_points">Best possible: %1$d points</string>
+    <string name="your_words">Your words</string>
+    <string name="missed">Best words you missed</string>
+    <string name="no_words">No words this time. You\'ll get them next round!</string>
+    <string name="play_again">Play again</string>
+    <string name="home">Home</string>
+    <string name="duplicate">Already found</string>
+    <string name="invalid">Not a word</string>
+    <string name="too_short">At least 3 letters</string>
+    <string name="auto_placed">Placed for you</string>
+</resources>

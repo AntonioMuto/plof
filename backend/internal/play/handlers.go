@@ -73,6 +73,7 @@ func (h *Handlers) place(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	v.Placements = delta
+	v.Values = nil // il client li ha già dall'avvio
 	httpx.JSON(w, http.StatusOK, v)
 	return nil
 }

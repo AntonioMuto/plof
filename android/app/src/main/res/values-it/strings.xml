@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tagline">Fai cadere le lettere. Unisci le parole.</string>
+    <string name="hello">Ciao, %1$s</string>
+    <string name="connecting">Connessione…</string>
+    <string name="practice">Allenamento</string>
+    <string name="practice_sub">Un round da solo, senza rubini in palio</string>
+    <string name="game_lang">Lingua delle parole</string>
+    <string name="server">Server di prova</string>
+    <string name="server_hint">es. http://192.168.1.10:8080</string>
+    <string name="save">Salva</string>
+    <string name="retry">Riprova</string>
+    <string name="error_network">Server non raggiungibile. Controlla la connessione e l\'indirizzo del server.</string>
+    <string name="error_generic">Qualcosa è andato storto (%1$s).</string>
+    <string name="next">Poi</string>
+    <string name="tap_column">Tocca una colonna</string>
+    <string name="get_ready">Preparati a unire!</string>
+    <string name="go">Via!</string>
+    <string name="link_hint">Trascina il dito su lettere vicine</string>
+    <string name="points_short">%1$d punti</string>
+    <plurals name="words_count">
+        <item quantity="one">%1$d parola</item>
+        <item quantity="other">%1$d parole</item>
+    </plurals>
+    <string name="finish">Fine</string>
+    <string name="round_over">Round finito</string>
+    <string name="your_score">Il tuo punteggio</string>
+    <string name="found_of">Hai trovato %1$d parole su %2$d</string>
+    <string name="possible_points">Il massimo possibile: %1$d punti</string>
+    <string name="your_words">Le tue parole</string>
+    <string name="missed">Le migliori che ti sono sfuggite</string>
+    <string name="no_words">Nessuna parola stavolta. Rifatti al prossimo round!</string>
+    <string name="play_again">Gioca ancora</string>
+    <string name="home">Home</string>
+    <string name="duplicate">Già trovata</string>
+    <string name="invalid">Parola non valida</string>
+    <string name="too_short">Almeno 3 lettere</string>
+    <string name="auto_placed">Posata per te</string>
+</resources>

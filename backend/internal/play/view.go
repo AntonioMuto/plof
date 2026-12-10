@@ -39,6 +39,10 @@ type View struct {
 	Score        int        `json:"score"`
 	WordsFound   int        `json:"words_found"`
 
+	// Values è il valore di ogni tessera (in basso a destra sulla tessera); solo nelle risposte
+	// complete (avvio e GET), non a ogni posa.
+	Values map[game.Tile]int `json:"values,omitempty"`
+
 	Late       bool      `json:"late,omitempty"` // la posa richiesta era già stata fatta in automatico
 	ServerTime time.Time `json:"server_time"`    // per allineare i timer del client
 }
@@ -74,7 +78,7 @@ func (s *Service) view(st *State, b *game.Build, cfg *game.Config, now time.Time
 	tiles := g.Tiles()
 	v := &View{
 		ID: st.ID, Lang: st.Lang, Grid: tiles[:], Placements: st.Placements,
-		WordsFound: len(st.Words), ServerTime: ts(now),
+		WordsFound: len(st.Words), ServerTime: ts(now), Values: cfg.Values,
 	}
 	if v.Placements == nil {
 		v.Placements = []game.Placement{}

@@ -1,0 +1,37 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      # indirizzo del server di prova: variabile del repository PLOF_API_URL (es. http://<IP della VPS>);
+      # senza, l'APK punta all'emulatore e l'indirizzo si cambia dall'app
+      - name: test e APK di prova
+        run: ./gradlew testDebugUnitTest assembleDebug ${PLOF_API_URL:+-Pplof.apiUrl=$PLOF_API_URL}
+        env:
+          PLOF_API_URL: ${{ vars.PLOF_API_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plof-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

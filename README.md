@@ -10,8 +10,9 @@ La specifica completa è in [docs/specifica.md](docs/specifica.md).
 
 | Cartella | Contenuto | Stato |
 |---|---|---|
-| [backend/](backend/) | Server Go: motore di gioco, dizionario, API, accesso, schema del database (spec §10-12) | Motore, accesso, round online, match 1v1, rubini e Sfida a rubini; con test |
-| [android/](android/) | App Kotlin/Compose (spec §10.1) | Struttura e icona dell'app |
+| [backend/](backend/) | Server Go: motore di gioco, dizionario, API, accesso, schema del database (spec §10-12) | Completo per la v1: round, match, rubini, giornaliera, bot, negozio, social, rating, notifiche, obiettivi; con test |
+| [deploy/](deploy/) | Docker Compose per la VPS | Pronto, da provare sulla VPS |
+| [android/](android/) | App Kotlin/Compose (spec §10.1) | Home e round di allenamento completo contro il server, con animazioni ed effetti |
 | [design/](design/) | Logo, icone, sorgenti del disegno e script per rigenerarli | Pronto |
 | [docs/](docs/) | Specifica di progetto | v0.5 |
 
@@ -23,13 +24,12 @@ Richiede Go 1.25.
 cd backend
 go test ./...                       # test del motore e del dizionario
 go run ./cmd/plofsim -lang it       # genera una griglia con pose automatiche
-go run ./cmd/plofsim -lang it -dict parole.txt          # ... e la risolve
-go run ./cmd/plofsim -lang it -dict parole.txt -n 1000  # statistiche per la taratura
+go run ./cmd/plofsim -lang it -dict ../deploy/dict/it.txt          # ... e la risolve
+go run ./cmd/plofsim -lang it -dict ../deploy/dict/it.txt -n 1000  # statistiche per la taratura
 ```
 
-Il dizionario non è incluso: la scelta della fonte e la revisione sono ancora aperte (spec §14, §19.2).
-Per le prove va bene un elenco con licenza MIT come
-[paroleitaliane](https://github.com/napolux/paroleitaliane) (una parola per riga).
+I dizionari si generano con `go run ./cmd/plofdict -out ../deploy/dict` (fonti e regole in
+[deploy/dict/README.md](deploy/dict/README.md)); `go run ./cmd/plofdev` avvia tutto il backend sul PC.
 
 ## Logo e icone
 

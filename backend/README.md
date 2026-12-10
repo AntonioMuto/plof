@@ -8,6 +8,7 @@ Server Go, unica fonte di verità per tessere, tempi e punteggi (spec §5, §10)
 |---|---|
 | `cmd/api` | Server HTTP; `-migrate` applica le migrazioni ed esce |
 | `cmd/worker` | Job ogni minuto: turni scaduti, round abbandonati, promemoria, chiusura e premi della sfida giornaliera; invio delle notifiche ogni 3 s |
+| `cmd/plofdev` | Backend completo sul proprio PC per provare l'app: PostgreSQL incorporato, Redis in memoria, accesso di prova |
 | `cmd/plofdict` | Genera i dizionari `it.txt` ed `en.txt` da fonti libere fissate a un commit (vedi `deploy/dict/README.md`) |
 | `cmd/plofsim` | Simulatore da riga di comando per provare il motore e tarare la distribuzione delle lettere |
 | `internal/game` | Motore puro, senza I/O: configurazione per lingua, seme, sequenza, griglia a gravità, pose, replay, percorsi, punteggio, unione, risolutore, vincitore del match, confronto parole |
@@ -37,7 +38,7 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | Metodo | Percorso | Note |
 |---|---|---|
 | POST | `/auth/google` | `{id_token, ui_lang?}` → sessione (201 se l'account è nuovo) |
-| POST | `/auth/dev` | Solo con `PLOF_ENV=dev`: `{name}` → sessione, senza Google |
+| POST | `/auth/dev` | Con `PLOF_ENV=dev` o `PLOF_TEST_LOGIN=true`: `{name}` → sessione, senza Google (fuori da dev nome di 16-64 caratteri) |
 | POST | `/auth/refresh` | `{refresh_token}` → nuova coppia di token; il vecchio refresh non vale più |
 | POST | `/auth/logout` | `{refresh_token}` → 204 |
 | GET | `/me` | Profilo |
@@ -244,6 +245,17 @@ Il seme resta nello stato in Redis e non compare mai nelle risposte.
   legate a un utente anonimo.
 
 ## Avvio in locale
+
+Il modo più rapido, senza installare niente (serve solo Go):
+
+```sh
+go run ./cmd/plofdict -out ../deploy/dict   # una volta: dizionari
+go run ./cmd/plofdev                        # API su :8080, dati in <cache utente>/plofdev
+```
+
+Stampa gli indirizzi da scrivere nell'app (emulatore e rete locale). `-reset` riparte da zero.
+
+Con PostgreSQL e Redis propri:
 
 Servono PostgreSQL 15+ e Redis. Con `PLOF_ENV=dev` le migrazioni si applicano all'avvio.
 

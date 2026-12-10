@@ -1,0 +1,115 @@
+package app.plof.game.core.network
+
+import app.plof.game.core.data.Settings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationStrategy
+import okhttp3.Authenticator
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.Route
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * Client delle API di Plof!. Aggiunge il token a ogni richiesta e, se il server risponde 401,
+ * rinnova la sessione (refresh token, o nuovo accesso di prova) e ripete la richiesta.
+ */
+class PlofApi(private val settings: Settings) {
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    // senza autenticazione: accesso e rinnovo
+    private val bare = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    private val client = bare.newBuilder()
+        .addInterceptor { chain ->
+            val req = chain.request()
+            val token = settings.accessToken
+            chain.proceed(if (token != null) req.newBuilder().header("Authorization", "Bearer $token").build() else req)
+        }
+        .authenticator(object : Authenticator {
+            override fun authenticate(route: Route?, response: Response): Request? {
+                if (response.priorResponse != null) return null // già ritentata una volta
+                val sent = response.request.header("Authorization")?.removePrefix("Bearer ")
+                val token = renewBlocking(sent) ?: return null
+                return response.request.newBuilder().header("Authorization", "Bearer $token").build()
+            }
+        })
+        .build()
+
+    // ------------------------------------------------------------------ sessione
+
+    /** Entra se serve e restituisce il profilo. */
+    suspend fun ensureSession(): UserDto = runInterruptible(Dispatchers.IO) {
+        if (settings.refreshToken == null) loginBlocking()
+        executeBlocking(client, get("/v1/me"), UserDto.serializer())
+    }
+
+    @Synchronized
+    private fun renewBlocking(sent: String?): String? {
+        settings.accessToken?.let { if (it != sent) return it } // rinnovata nel frattempo da un'altra richiesta
+        val refresh = settings.refreshToken
+        if (refresh != null) {
+            val ok = runCatching {
+                save(executeBlocking(bare, post("/v1/auth/refresh", RefreshIn.serializer(), RefreshIn(refresh)), SessionDto.serializer()))
+            }.isSuccess
+            if (ok) return settings.accessToken
+        }
+        return runCatching { loginBlocking(); settings.accessToken }.getOrNull()
+    }
+
+    private fun loginBlocking() {
+        val uiLang = if (Locale.getDefault().language == "it") "it" else "en"
+        val s = executeBlocking(bare, post("/v1/auth/dev", DevLoginIn.serializer(), DevLoginIn(settings.testUserId, uiLang)), SessionDto.serializer())
+        save(s)
+    }
+
+    private fun save(s: SessionDto) {
+        settings.accessToken = s.accessToken
+        settings.refreshToken = s.refreshToken
+    }
+
+    // ------------------------------------------------------------------ round
+
+    suspend fun startPractice(lang: String): PlayView =
+        call(post("/v1/practice", LangIn.serializer(), LangIn(lang)), PlayView.serializer())
+
+    suspend fun play(id: String): PlayView = call(get("/v1/plays/$id"), PlayView.serializer())
+
+    suspend fun place(id: String, index: Int, column: Int): PlayView =
+        call(post("/v1/plays/$id/place", PlaceIn.serializer(), PlaceIn(index, column)), PlayView.serializer())
+
+    suspend fun placeAuto(id: String, index: Int): PlayView =
+        call(post("/v1/plays/$id/place", PlaceIn.serializer(), PlaceIn(index, auto = true)), PlayView.serializer())
+
+    suspend fun submit(id: String, words: List<WordIn>): SubmitOut =
+        call(post("/v1/plays/$id/words", WordsIn.serializer(), WordsIn(words)), SubmitOut.serializer())
+
+    suspend fun finish(id: String): RoundResult =
+        call(post<Unit>("/v1/plays/$id/finish", null, null), RoundResult.serializer())
+
+    // ------------------------------------------------------------------ HTTP
+
+    private fun get(path: String) = Request.Builder().url(settings.apiUrl + path).get().build()
+
+    private fun <B> post(path: String, ser: SerializationStrategy<B>?, body: B?): Request {
+        val text = if (ser != null && body != null) PlofJson.encodeToString(ser, body) else "{}"
+        return Request.Builder().url(settings.apiUrl + path).post(text.toRequestBody(jsonType)).build()
+    }
+
+    private suspend fun <T> call(req: Request, de: DeserializationStrategy<T>): T =
+        runInterruptible(Dispatchers.IO) { executeBlocking(client, req, de) }
+
+    private fun <T> executeBlocking(c: OkHttpClient, req: Request, de: DeserializationStrategy<T>): T =
+        c.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw resp.toApiException()
+            PlofJson.decodeFromString(de, resp.body!!.string())
+        }
+}
