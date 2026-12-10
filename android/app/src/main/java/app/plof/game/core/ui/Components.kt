@@ -104,9 +104,11 @@ fun Tile(
     value: Int?,
     size: Dp,
     modifier: Modifier = Modifier,
-    face: Color = Plof.Tile,
     glow: Color? = null,
+    auto: Boolean = false, // posata da sola allo scadere del tempo: un po' più scura
+    skin: TileSkin = LocalLook.current.tile,
 ) {
+    val face = if (auto) shade(skin.face) else skin.face
     val radius = size * 0.2f
     val depth = size * 0.07f
     Box(
@@ -122,7 +124,7 @@ fun Tile(
                 // ombra sul feltro
                 drawRoundRect(Color.Black.copy(alpha = 0.28f), Offset(0f, d * 1.6f), this.size, r)
                 // spessore
-                drawRoundRect(Plof.TileEdge, Offset(0f, d), this.size, r)
+                drawRoundRect(skin.edge, Offset(0f, d), this.size, r)
                 // faccia
                 drawRoundRect(
                     Brush.verticalGradient(listOf(lighten(face), face, shade(face))),
@@ -141,7 +143,7 @@ fun Tile(
         val text = if (letter == "QU") "Qu" else letter
         Text(
             text,
-            color = Plof.Ink,
+            color = skin.ink,
             fontFamily = Fredoka,
             fontWeight = FontWeight.Bold,
             fontSize = (size.value * if (text.length > 1) 0.42f else 0.55f).sp,
@@ -151,7 +153,7 @@ fun Tile(
         if (value != null) {
             Text(
                 value.toString(),
-                color = Plof.Ink.copy(alpha = 0.7f),
+                color = skin.ink.copy(alpha = 0.7f),
                 fontFamily = Fredoka,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (size.value * 0.17f).sp,

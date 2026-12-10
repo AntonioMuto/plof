@@ -37,10 +37,12 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,6 +77,10 @@ import app.plof.game.core.network.PlofApi
 import app.plof.game.core.network.UserDto
 import app.plof.game.core.ui.ErrorRetry
 import app.plof.game.core.ui.FeltBackground
+import app.plof.game.core.ui.LocalLook
+import app.plof.game.core.ui.LookStore
+import app.plof.game.core.ui.Portrait
+import app.plof.game.core.ui.rankOf
 import app.plof.game.core.ui.RoundIcon
 import app.plof.game.core.ui.RubyPill
 import app.plof.game.core.ui.Segmented
@@ -95,10 +101,12 @@ interface HomeNav {
     fun matches()
     fun leaderboards()
     fun settings()
+    fun shop()
+    fun profile()
 }
 
 @Composable
-fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, nav: HomeNav) {
+fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, looks: LookStore, nav: HomeNav) {
     var user by remember { mutableStateOf<UserDto?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
@@ -112,7 +120,10 @@ fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, 
     LaunchedEffect(attempt) {
         failed = false
         runCatching { api.ensureSession() }.onSuccess { user = it }.onFailure { failed = true }
-        if (user == null) return@LaunchedEffect
+        val u = user ?: return@LaunchedEffect
+        // lingua dell'interfaccia scelta nell'app: il server la usa per le notifiche
+        if (settings.uiLang.isNotEmpty() && settings.uiLang != u.uiLang) launch { runCatching { api.setUiLang(settings.uiLang) } }
+        launch { runCatching { api.inventory() }.onSuccess { looks.update(it.equipped) } }
         // bonus giornaliero: il server lo dà una volta al giorno, qui basta chiederlo
         runCatching { api.loginReward() }.onSuccess { r ->
             if (r.granted) {
@@ -136,7 +147,7 @@ fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, 
             Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Header(user, nav::settings)
+            Header(user, nav::settings, nav::profile)
             Spacer(Modifier.height(14.dp))
             DroppingTitle()
             Wordmark(40.sp)
@@ -172,7 +183,12 @@ fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, 
             }
             WideCard(Icons.Rounded.SportsEsports, stringResource(R.string.my_matches), turnsText, ready, badge = turns?.takeIf { it > 0 }, onClick = nav::matches)
             Spacer(Modifier.height(10.dp))
-            WideCard(Icons.Rounded.EmojiEvents, stringResource(R.string.leaderboards), null, ready, onClick = nav::leaderboards)
+            WideCard(Icons.Rounded.EmojiEvents, stringResource(R.string.leaderboards), stringResource(R.string.leaderboards_sub), ready, onClick = nav::leaderboards)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallCard(Icons.Rounded.Storefront, stringResource(R.string.shop), ready, Modifier.weight(1f), onClick = nav::shop)
+                SmallCard(Icons.Rounded.Person, stringResource(R.string.profile), ready, Modifier.weight(1f), onClick = nav::profile)
+            }
             Spacer(Modifier.height(10.dp))
             WideCard(Icons.Rounded.School, stringResource(R.string.practice_short), stringResource(R.string.practice_sub), ready) { nav.practice(lang) }
 
@@ -189,16 +205,16 @@ fun HomeScreen(api: PlofApi, settings: Settings, dictionaries: DictionaryStore, 
 }
 
 @Composable
-private fun Header(user: UserDto?, onSettings: () -> Unit) {
+private fun Header(user: UserDto?, onSettings: () -> Unit, onProfile: () -> Unit) {
+    val look = LocalLook.current
+    val sounds = LocalSounds.current
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Plof.Gold, Plof.Ruby))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(user?.nickname?.take(1)?.uppercase() ?: "", fontFamily = Fredoka, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Plof.Ink)
-        }
+        Portrait(
+            user?.avatarId ?: look.avatar, 50.dp, frame = look.frame,
+            modifier = Modifier.clip(CircleShape).clickable(enabled = user != null) { sounds.play(Sfx.Tap); onProfile() },
+        )
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).clickable(enabled = user != null) { sounds.play(Sfx.Tap); onProfile() }) {
             Text(
                 user?.nickname ?: stringResource(R.string.connecting), color = Plof.Cream, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium,
@@ -227,7 +243,8 @@ private fun DailyCard(status: DailyStatus?, enabled: Boolean, onClick: () -> Uni
     val source = remember { MutableInteractionSource() }
     val sub = when {
         status == null -> " "
-        status.played -> stringResource(R.string.daily_sub_done, status.score ?: 0, status.rank ?: 0, status.participants)
+        status.played -> status.rank?.let { stringResource(R.string.daily_sub_done, rankOf(it, status.participants), status.score ?: 0) }
+            ?: stringResource(R.string.daily_sub_done_norank, status.score ?: 0)
         status.inProgress != null -> stringResource(R.string.daily_sub_resume)
         else -> stringResource(R.string.daily_sub_play, untilText(status.closesAt))
     }
@@ -250,7 +267,7 @@ private fun DailyCard(status: DailyStatus?, enabled: Boolean, onClick: () -> Uni
             if (streak > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     Icon(Icons.Rounded.LocalFireDepartment, null, tint = Plof.RubyDark, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.streak, streak), style = MaterialTheme.typography.labelMedium, color = Plof.RubyDark)
+                    Text(pluralStringResource(R.plurals.streak, streak, streak), style = MaterialTheme.typography.labelMedium, color = Plof.RubyDark)
                 }
             }
         }
@@ -303,6 +320,23 @@ private fun WideCard(icon: ImageVector, title: String, sub: String?, enabled: Bo
             Spacer(Modifier.width(8.dp))
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = Plof.Cream.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
+private fun SmallCard(icon: ImageVector, title: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val sounds = LocalSounds.current
+    val source = remember { MutableInteractionSource() }
+    Row(
+        modifier.scale(pressScale(source)).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.24f))
+            .clickable(source, indication = null, enabled = enabled) { sounds.play(Sfx.Tap); onClick() }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.6f }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Plof.Gold, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(title, fontFamily = Fredoka, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Plof.Cream)
     }
 }
 

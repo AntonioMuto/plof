@@ -41,7 +41,10 @@ import androidx.compose.ui.unit.dp
 import app.plof.game.core.audio.LocalSounds
 import app.plof.game.core.audio.Sfx
 import app.plof.game.core.game.Board
+import app.plof.game.core.ui.DropStyle
 import app.plof.game.core.ui.Haptics
+import app.plof.game.core.ui.LocalLook
+import app.plof.game.core.ui.WordFx
 import app.plof.game.core.ui.Particles
 import app.plof.game.core.ui.Tile
 import app.plof.game.core.ui.theme.Plof
@@ -92,6 +95,7 @@ fun BoardView(
         var hiddenFeedback by remember { mutableStateOf(-1L) }
         val state by rememberUpdatedState(ui)
         val sounds = LocalSounds.current
+        val look = LocalLook.current
         val scope = rememberCoroutineScope()
 
         // esito della parola: il percorso resta colorato e sfuma
@@ -107,11 +111,29 @@ fun BoardView(
                     sounds.play(if (long) Sfx.ValidBig else Sfx.Valid)
                     if (Board.letters(state.grid, f.path) >= 7) haptics.big()
                     val c = geo.center(f.path.last())
-                    particles.burst(
-                        c, 22 + 5 * f.path.size,
-                        listOf(Plof.Gold, Plof.Ruby, Plof.Cream, Plof.Valid, Color(0xFF7FD6FF)),
-                        speed = geo.cell * 5f, sizePx = geo.cell * 0.16f,
-                    )
+                    val colors = listOf(Plof.Gold, Plof.Ruby, Plof.Cream, Plof.Valid, Color(0xFF7FD6FF))
+                    when (look.fx) {
+                        WordFx.Sparkle -> particles.burst(c, 22 + 5 * f.path.size, colors, speed = geo.cell * 5f, sizePx = geo.cell * 0.16f)
+                        // coriandoli: il doppio, più grandi e più lenti
+                        WordFx.Confetti -> particles.burst(
+                            c, 44 + 8 * f.path.size, colors + listOf(Color(0xFFB673F8), Color(0xFFFF9F1C)),
+                            speed = geo.cell * 4f, sizePx = geo.cell * 0.22f,
+                        )
+                        WordFx.Gold -> particles.burst(
+                            c, 50 + 8 * f.path.size, listOf(Plof.Gold, Color.White, Color(0xFFFFB627)),
+                            speed = geo.cell * 5.5f, sizePx = geo.cell * 0.2f,
+                        )
+                        // fuochi d'artificio: uno scoppio su ogni lettera, uno dopo l'altro
+                        WordFx.Fireworks -> launch {
+                            for ((k, cell) in f.path.withIndex()) {
+                                particles.burst(
+                                    geo.center(cell), 14, listOf(colors[k % colors.size], Color.White),
+                                    speed = geo.cell * 6f, sizePx = geo.cell * 0.13f,
+                                )
+                                kotlinx.coroutines.delay(55)
+                            }
+                        }
+                    }
                     fade.snapTo(1f); fade.animateTo(0f, tween(600))
                 }
                 Verdict.Duplicate -> {
@@ -134,7 +156,7 @@ fun BoardView(
                     // vassoio e fessure
                     val r = CornerRadius(22.dp.toPx())
                     drawRoundRect(Color.Black.copy(alpha = 0.25f), Offset(0f, 4.dp.toPx()), size, r)
-                    drawRoundRect(Plof.FeltDeep, cornerRadius = r)
+                    drawRoundRect(look.table, cornerRadius = r)
                     if (state.phase == Phase.Building) {
                         pressedCol?.let { c ->
                             val o = geo.origin(Board.cell(0, c))
@@ -211,7 +233,7 @@ fun BoardView(
                 val inPath = i in path
                 val inFeedback = fb != null && i in fb.path
                 val tint = when {
-                    inPath -> Plof.Gold
+                    inPath -> look.trail
                     inFeedback -> when (fb!!.verdict) {
                         Verdict.Valid -> Plof.Valid
                         Verdict.Duplicate -> Plof.Duplicate
@@ -231,6 +253,7 @@ fun BoardView(
                     glow = tint,
                     shakeX = if (inFeedback && (fb!!.verdict == Verdict.Invalid || fb.verdict == Verdict.TooShort)) shake.value * geo.cell * 0.12f else 0f,
                     auto = i in ui.autoCells,
+                    style = look.drop,
                     onLand = {
                         particles.dust(geo.origin(i) + Offset(geo.cell / 2, geo.cell), geo.cell, geo.cell * 0.12f)
                         haptics.drop()
@@ -250,10 +273,10 @@ fun BoardView(
                 finger?.let { p.lineTo(it.x, it.y) }
                 // scia leggera: bagliore largo e trasparente, filo luminoso sottile; le lettere restano leggibili
                 val w = geo.cell * 0.22f
-                drawPath(p, Plof.Gold.copy(alpha = 0.16f), style = Stroke(w * 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(p, Plof.Gold.copy(alpha = 0.38f), style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p, look.trail.copy(alpha = 0.16f), style = Stroke(w * 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p, look.trail.copy(alpha = 0.38f), style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 drawPath(p, Color.White.copy(alpha = 0.7f), style = Stroke(w * 0.22f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                finger?.let { drawCircle(Plof.Gold.copy(alpha = 0.35f), w * 1.3f, it) }
+                finger?.let { drawCircle(look.trail.copy(alpha = 0.35f), w * 1.3f, it) }
             }
         }
     }
@@ -271,15 +294,34 @@ private fun FallingTile(
     glow: Color?,
     shakeX: Float,
     auto: Boolean,
+    style: DropStyle,
     onLand: () -> Unit,
 ) {
     val fall = remember { Animatable(0f) }
     val squash = remember { Animatable(1f) }
+    val alpha = remember { Animatable(1f) }
+    val sway = remember { Animatable(0f) }
     LaunchedEffect(dropKey) {
         if (dropKey == 0L) return@LaunchedEffect
-        fall.snapTo(-fallFrom)
         var landed = false
-        fall.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = 520f)) {
+        val spec = when (style) {
+            DropStyle.Bounce -> spring<Float>(dampingRatio = 0.48f, stiffness = 520f)
+            DropStyle.Fade -> spring(dampingRatio = 1f, stiffness = 900f)
+            DropStyle.Feather -> spring(dampingRatio = 0.9f, stiffness = 140f)
+        }
+        when (style) {
+            // dissolvenza: compare quasi sul posto
+            DropStyle.Fade -> { fall.snapTo(-fallFrom * 0.12f); alpha.snapTo(0f); launch { alpha.animateTo(1f, tween(260)) } }
+            // piuma: scende lenta ondeggiando
+            DropStyle.Feather -> {
+                fall.snapTo(-fallFrom)
+                launch {
+                    for (x in listOf(8f, -7f, 5f, -3f, 0f)) sway.animateTo(x, tween(150))
+                }
+            }
+            DropStyle.Bounce -> fall.snapTo(-fallFrom)
+        }
+        fall.animateTo(0f, spec) {
             if (!landed && value >= -1f) {
                 landed = true
                 onLand()
@@ -298,11 +340,13 @@ private fun FallingTile(
             .offset { IntOffset((origin.x + shakeX).toInt(), (origin.y + fall.value).toInt()) }
             .size(sizeDp)
             .graphicsLayer {
+                this.alpha = alpha.value
+                rotationZ = sway.value
                 scaleX = lift * (2f - squash.value)
                 scaleY = lift * squash.value
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
             },
     ) {
-        Tile(letter, points, sizeDp, face = if (auto) Color(0xFFF6E7C4) else Plof.Tile, glow = glow)
+        Tile(letter, points, sizeDp, glow = glow, auto = auto)
     }
 }

@@ -23,7 +23,13 @@ data class UserDto(
     val level: Int = 1,
     val xp: Int = 0,
     val rubies: Long = 0,
+    @SerialName("avatar_id") val avatarId: String = "avatar-01",
+    @SerialName("title_id") val titleId: String? = null,
+    @SerialName("ui_lang") val uiLang: String = "",
 )
+
+@Serializable
+data class UiLangIn(@SerialName("ui_lang") val uiLang: String)
 
 @Serializable
 data class NicknameIn(val nickname: String)
@@ -136,11 +142,13 @@ data class BoardRow(
     val rank: Int,
     @SerialName("user_id") val userId: String,
     val nickname: String,
+    @SerialName("avatar_id") val avatarId: String? = null,
     val score: Int? = null,
     @SerialName("longest_word") val longest: Int? = null,
     val prize: Long? = null,
     val rating: Double? = null,
     @SerialName("rating_dev") val ratingDev: Double? = null,
+    val tier: String? = null,
 )
 
 @Serializable
@@ -148,6 +156,7 @@ data class Board(
     val rows: List<BoardRow> = emptyList(),
     val me: BoardRow? = null,
     val closed: Boolean = false,
+    val total: Int = 0,
 )
 
 // ------------------------------------------------------------------ match
@@ -156,6 +165,7 @@ data class Board(
 data class PlayerDto(
     val id: String,
     val nickname: String,
+    @SerialName("avatar_id") val avatarId: String? = null,
     @SerialName("bot_id") val botId: String? = null,
 )
 
@@ -212,3 +222,140 @@ data class BotDto(
 
 @Serializable
 data class BotsOut(val bots: List<BotDto> = emptyList())
+
+// ------------------------------------------------------------------ resoconti
+
+/** Una parte del resoconto di un round: chi, punti e parole (con il percorso). */
+@Serializable
+data class RecapSide(
+    val player: PlayerDto? = null,
+    val nickname: String? = null,
+    @SerialName("avatar_id") val avatarId: String? = null,
+    val score: Int = 0,
+    val words: List<FoundWord> = emptyList(),
+    val grid: List<String> = emptyList(),
+    @SerialName("best_missed") val bestMissed: FoundWord? = null,
+    @SerialName("possible_words") val possibleWords: Int = 0,
+    @SerialName("possible_points") val possiblePoints: Int = 0,
+    val missed: List<FoundWord> = emptyList(),
+)
+
+@Serializable
+data class MatchRecap(
+    val round: Int,
+    val you: RecapSide,
+    val opponent: RecapSide,
+    val winner: String = "",
+)
+
+@Serializable
+data class VsTop(val you: RecapSide, val top: RecapSide, val same: Boolean = false)
+
+// ------------------------------------------------------------------ negozio
+
+@Serializable
+data class ShopItem(
+    val id: String,
+    val category: String,
+    val rarity: String = "common",
+    val price: Long? = null,
+    @SerialName("final_price") val finalPrice: Long? = null,
+    @SerialName("discount_pct") val discount: Int = 0,
+    val featured: Boolean = false,
+    val owned: Boolean = false,
+    val unlock: kotlinx.serialization.json.JsonObject? = null, // come si ottiene se non si compra
+)
+
+@Serializable
+data class Catalog(
+    @SerialName("ends_at") val endsAt: String = "",
+    val rubies: Long = 0,
+    val items: List<ShopItem> = emptyList(),
+)
+
+@Serializable
+data class BuyIn(@SerialName("item_id") val itemId: String)
+
+@Serializable
+data class Purchase(@SerialName("item_id") val itemId: String, val paid: Long = 0, val rubies: Long = 0)
+
+@Serializable
+data class Inventory(
+    val items: List<ShopItem> = emptyList(),
+    val equipped: Map<String, String?> = emptyMap(),
+)
+
+@Serializable
+data class EquipIn(val slot: String, @SerialName("item_id") val itemId: String)
+
+// ------------------------------------------------------------------ profilo
+
+@Serializable
+data class Stats(
+    val matches: Int = 0,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    @SerialName("win_rate") val winRate: Double = 0.0,
+    @SerialName("best_round_score") val bestRound: Int = 0,
+    @SerialName("best_match_score") val bestMatch: Int = 0,
+    @SerialName("longest_word") val longestWord: String? = null,
+    @SerialName("best_word") val bestWord: String? = null,
+    @SerialName("best_word_points") val bestWordPoints: Int = 0,
+    @SerialName("avg_words_per_round") val avgWords: Double = 0.0,
+    @SerialName("avg_points_per_round") val avgPoints: Double = 0.0,
+)
+
+@Serializable
+data class RatingDto(
+    val rating: Int = 0,
+    @SerialName("rating_dev") val ratingDev: Int = 0,
+    val tier: String = "bronze",
+    val provisional: Boolean = true,
+)
+
+@Serializable
+data class DailyStats(
+    val played: Int = 0,
+    @SerialName("best_rank") val bestRank: Int? = null,
+    val podiums: Int = 0,
+    @SerialName("streak_current") val streakCurrent: Int = 0,
+    @SerialName("streak_best") val streakBest: Int = 0,
+)
+
+@Serializable
+data class Collection(val owned: Int = 0, val total: Int = 0)
+
+@Serializable
+data class ProfileDto(
+    val id: String,
+    val nickname: String,
+    @SerialName("avatar_id") val avatarId: String = "avatar-01",
+    @SerialName("frame_id") val frameId: String? = null,
+    @SerialName("title_id") val titleId: String? = null,
+    val level: Int = 1,
+    val stats: Map<String, Stats> = emptyMap(),
+    val ratings: Map<String, RatingDto> = emptyMap(),
+    val daily: DailyStats? = null,
+    val avatars: Collection? = null,
+    val tiles: Collection? = null,
+    @SerialName("favourite_letter") val favLetter: String? = null,
+    val achievements: List<String> = emptyList(),
+)
+
+@Serializable
+data class AchievementDto(
+    val id: String,
+    @SerialName("reward_item") val rewardItem: String? = null,
+    @SerialName("reward_rubies") val rewardRubies: Int = 0,
+    @SerialName("unlocked_at") val unlockedAt: String? = null,
+)
+
+@Serializable
+data class ProgressDto(
+    val level: Int = 1,
+    val xp: Int = 0,
+    @SerialName("level_xp") val levelXp: Int = 0,
+    @SerialName("next_xp") val nextXp: Int = 0,
+    val achievements: List<AchievementDto> = emptyList(),
+)

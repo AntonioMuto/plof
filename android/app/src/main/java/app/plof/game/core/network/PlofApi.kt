@@ -66,7 +66,7 @@ class PlofApi(private val settings: Settings) {
     }
 
     private fun loginBlocking() {
-        val uiLang = if (Locale.getDefault().language == "it") "it" else "en"
+        val uiLang = settings.uiLang.ifEmpty { if (Locale.getDefault().language == "it") "it" else "en" }
         val s = executeBlocking(bare, post("/v1/auth/dev", DevLoginIn.serializer(), DevLoginIn(settings.testUserId, uiLang)), SessionDto.serializer())
         save(s)
     }
@@ -133,11 +133,43 @@ class PlofApi(private val settings: Settings) {
 
     suspend fun accept(id: String): MatchDto = call(post<Unit>("/v1/matches/$id/accept", null, null), MatchDto.serializer())
 
-    suspend fun decline(id: String) = runInterruptible(Dispatchers.IO) {
-        client.newCall(post<Unit>("/v1/matches/$id/decline", null, null)).execute().use { if (!it.isSuccessful) throw it.toApiException() }
+    suspend fun decline(id: String) = noContent(post<Unit>("/v1/matches/$id/decline", null, null))
+
+    private suspend fun noContent(req: Request) = runInterruptible(Dispatchers.IO) {
+        client.newCall(req).execute().use { if (!it.isSuccessful) throw it.toApiException() }
     }
 
+    /** Annulla la ricerca di un avversario (o l'invito non ancora accettato). */
+    suspend fun cancelMatch(id: String) = noContent(post<Unit>("/v1/matches/$id/cancel", null, null))
+
+    suspend fun recap(id: String, round: Int): MatchRecap = call(get("/v1/matches/$id/recap?round=$round"), MatchRecap.serializer())
+
     suspend fun bots(lang: String): List<BotDto> = call(get("/v1/bots?lang=$lang"), BotsOut.serializer()).bots
+
+    suspend fun vsTop(lang: String): VsTop = call(get("/v1/daily/today/recap/vs-top?lang=$lang"), VsTop.serializer())
+
+    // ------------------------------------------------------------------ negozio e profilo
+
+    suspend fun catalog(): Catalog = call(get("/v1/shop/catalog"), Catalog.serializer())
+
+    suspend fun buy(itemId: String): Purchase = call(post("/v1/shop/buy", BuyIn.serializer(), BuyIn(itemId)), Purchase.serializer())
+
+    suspend fun inventory(): Inventory = call(get("/v1/me/inventory"), Inventory.serializer())
+
+    /** [itemId] vuoto: torna al predefinito. */
+    suspend fun equip(slot: String, itemId: String): Inventory =
+        call(post("/v1/me/equip", EquipIn.serializer(), EquipIn(slot, itemId)), Inventory.serializer())
+
+    suspend fun profile(userId: String): ProfileDto = call(get("/v1/users/$userId/profile"), ProfileDto.serializer())
+
+    suspend fun progress(): ProgressDto = call(get("/v1/me/progress"), ProgressDto.serializer())
+
+    /** Lingua dell'interfaccia: il server la usa per le notifiche. */
+    suspend fun setUiLang(lang: String): UserDto {
+        val req = Request.Builder().url(settings.apiUrl + "/v1/me")
+            .patch(PlofJson.encodeToString(UiLangIn.serializer(), UiLangIn(lang)).toRequestBody(jsonType)).build()
+        return call(req, UserDto.serializer())
+    }
 
     // ------------------------------------------------------------------ dizionario
 

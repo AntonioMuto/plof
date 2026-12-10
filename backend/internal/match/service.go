@@ -35,6 +35,7 @@ var (
 	ErrClosed           = errors.New("match: il match è chiuso")
 	ErrNotInvited       = errors.New("match: nessun invito da accettare")
 	ErrRecapUnavailable = errors.New("match: resoconto non ancora disponibile")
+	ErrNotCancellable   = errors.New("match: si annulla solo finché l'avversario non è entrato")
 	ErrStakeInvalid     = errors.New("match: posta non valida")
 	ErrNotEligible      = errors.New("match: requisiti per la Sfida a rubini non soddisfatti")
 	ErrInsufficient     = errors.New("match: rubini insufficienti per la posta")
@@ -352,6 +353,28 @@ func (s *Service) Decline(ctx context.Context, userID, matchID string) error {
 		}
 		_, err = tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, matchID)
 		return err
+	})
+}
+
+// Cancel annulla un match che si è creato e in cui l'avversario non è ancora entrato: ricerca
+// di un avversario casuale (anche a rubini) o invito a un amico non ancora accettato. Nessun
+// vincitore né statistica; la posta torna indietro.
+func (s *Service) Cancel(ctx context.Context, userID, matchID string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		m, err := lockMatch(ctx, tx, matchID, userID)
+		if err != nil {
+			return err
+		}
+		if m.seat(userID) != SeatA || m.Status != "pending" {
+			return ErrNotCancellable
+		}
+		if _, err := tx.Exec(ctx, `UPDATE matches SET status = 'void', finished_at = now() WHERE id = $1`, matchID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM turns WHERE match_id = $1`, matchID); err != nil {
+			return err
+		}
+		return s.settleStakes(ctx, tx, m, game.Draw)
 	})
 }
 

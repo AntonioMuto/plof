@@ -23,6 +23,7 @@ func (h *Handlers) Routes(r chi.Router) {
 	r.Get("/matches/{id}", httpx.H(h.get))
 	r.Post("/matches/{id}/accept", httpx.H(h.accept))
 	r.Post("/matches/{id}/decline", httpx.H(h.decline))
+	r.Post("/matches/{id}/cancel", httpx.H(h.cancel))
 	r.Post("/matches/{id}/rounds/{n}/start", httpx.H(h.start))
 	r.Get("/matches/{id}/recap", httpx.H(h.recap))
 	r.Get("/bots", httpx.H(h.bots))
@@ -100,6 +101,14 @@ func (h *Handlers) decline(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (h *Handlers) cancel(w http.ResponseWriter, r *http.Request) error {
+	if err := h.Service.Cancel(r.Context(), auth.UserID(r.Context()), chi.URLParam(r, "id")); err != nil {
+		return apiErr(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func (h *Handlers) start(w http.ResponseWriter, r *http.Request) error {
 	n, err := strconv.Atoi(chi.URLParam(r, "n"))
 	if err != nil {
@@ -144,6 +153,7 @@ func apiErr(err error) error {
 		{ErrRoundInvalid, http.StatusBadRequest, "ROUND_INVALID"},
 		{ErrClosed, http.StatusConflict, "MATCH_CLOSED"},
 		{ErrNotInvited, http.StatusConflict, "NOT_INVITED"},
+		{ErrNotCancellable, http.StatusConflict, "NOT_CANCELLABLE"},
 		{ErrRecapUnavailable, http.StatusConflict, "RECAP_UNAVAILABLE"},
 		{ErrStakeInvalid, http.StatusBadRequest, "STAKE_INVALID"},
 		{ErrNotEligible, http.StatusForbidden, "RUBIES_NOT_ELIGIBLE"},

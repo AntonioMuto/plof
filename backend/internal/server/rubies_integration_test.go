@@ -171,3 +171,42 @@ func TestRubiesRefunds(t *testing.T) {
 		t.Fatalf("rubini totali %d: la commissione del 10%% deve uscire dal sistema", total)
 	}
 }
+
+func TestCancelSearch(t *testing.T) {
+	a := setup(t)
+	a.svc.Match.Rubies.MinAccountAge, a.svc.Match.Rubies.MinRounds = 0, 0
+	anna, bruno, carla := rubiesPlayer(a, "anna"), rubiesPlayer(a, "bruno"), rubiesPlayer(a, "carla")
+
+	// ricerca a rubini annullata dopo aver giocato il round 1: posta restituita
+	m := a.expect(201, "POST", "/v1/matches", anna, map[string]any{"lang": "it", "mode": "rubies", "stake": 250})
+	id := m["id"].(string)
+	playRound(a, anna, startRound(a, anna, id, 1), 2)
+	if _, l := walletOf(a, anna); l != 250 {
+		t.Fatalf("posta non bloccata: %d", l)
+	}
+	if out := a.expect(404, "POST", "/v1/matches/"+id+"/cancel", bruno, nil); out["code"] != "MATCH_NOT_FOUND" {
+		t.Fatal(out)
+	}
+	a.expect(204, "POST", "/v1/matches/"+id+"/cancel", anna, nil)
+	if v := a.expect(200, "GET", "/v1/matches/"+id, anna, nil); v["status"] != "void" || v["your_turn"] == true {
+		t.Fatalf("ricerca annullata: %v", v)
+	}
+	if c, l := walletOf(a, anna); c != 300 || l != 0 {
+		t.Fatalf("posta non restituita: %d disponibili, %d bloccati", c, l)
+	}
+	a.expect(409, "POST", "/v1/matches/"+id+"/cancel", anna, nil)
+	// nessuno entra più nel match annullato
+	if mb := a.expect(201, "POST", "/v1/matches", bruno, map[string]any{"lang": "it", "mode": "rubies", "stake": 250}); mb["id"] == id {
+		t.Fatal("bruno è entrato in un match annullato")
+	}
+
+	// invito a un amico non ancora accettato: si annulla; dopo l'accettazione no
+	carlaNick := a.expect(200, "GET", "/v1/me", carla, nil)["nickname"]
+	inv := a.expect(201, "POST", "/v1/matches", anna, map[string]any{"lang": "it", "mode": "friend", "opponent_nickname": carlaNick})
+	a.expect(204, "POST", "/v1/matches/"+inv["id"].(string)+"/cancel", anna, nil)
+	inv2 := a.expect(201, "POST", "/v1/matches", anna, map[string]any{"lang": "it", "mode": "friend", "opponent_nickname": carlaNick})
+	a.expect(200, "POST", "/v1/matches/"+inv2["id"].(string)+"/accept", carla, nil)
+	if out := a.expect(409, "POST", "/v1/matches/"+inv2["id"].(string)+"/cancel", anna, nil); out["code"] != "NOT_CANCELLABLE" {
+		t.Fatal(out)
+	}
+}

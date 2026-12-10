@@ -234,12 +234,14 @@ func loadPlayer(ctx context.Context, tx pgx.Tx, id string) (*Player, error) {
 
 // RecapSide è la metà del resoconto di un giocatore.
 type RecapSide struct {
-	Player     Player         `json:"player"`
-	Score      int            `json:"score"`
-	Grid       []game.Tile    `json:"grid"`
-	Words      []play.Word    `json:"words"`
-	BestMissed *game.Solution `json:"best_missed,omitempty"` // la parola migliore sfuggita su questa griglia
-	Possible   int            `json:"possible_words"`
+	Player         Player          `json:"player"`
+	Score          int             `json:"score"`
+	Grid           []game.Tile     `json:"grid"`
+	Words          []play.Word     `json:"words"`
+	BestMissed     *game.Solution  `json:"best_missed,omitempty"` // la parola migliore sfuggita su questa griglia
+	Missed         []game.Solution `json:"missed"`                // le migliori sfuggite, al massimo 10
+	Possible       int             `json:"possible_words"`
+	PossiblePoints int             `json:"possible_points"`
 }
 
 // Recap è il resoconto affiancato di un round.
@@ -312,7 +314,7 @@ func (s *Service) Recap(ctx context.Context, userID, matchID string, n int) (*Re
 }
 
 func (s *Service) side(p Player, r *playRow, lang game.Lang) RecapSide {
-	sd := RecapSide{Player: p, Score: r.Score, Words: r.Words}
+	sd := RecapSide{Player: p, Score: r.Score, Words: r.Words, Missed: []game.Solution{}}
 	if sd.Words == nil {
 		sd.Words = []play.Word{}
 	}
@@ -328,12 +330,16 @@ func (s *Service) side(p Player, r *playRow, lang game.Lang) RecapSide {
 	}
 	all := game.Solve(g, s.configs[lang], s.dicts[lang])
 	sd.Possible = len(all)
+	for _, sol := range all {
+		sd.PossiblePoints += sol.Points
+	}
 	found := make([]game.Submission, len(r.Words))
 	for i, w := range r.Words {
 		found[i] = game.Submission{Word: w.Word, Verdict: game.Valid}
 	}
 	if missed := game.Missed(all, found); len(missed) > 0 {
 		sd.BestMissed = &missed[0]
+		sd.Missed = missed[:min(10, len(missed))]
 	}
 	return sd
 }

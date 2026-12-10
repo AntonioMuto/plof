@@ -96,7 +96,8 @@ fun GameScreen(vm: GameViewModel, onExit: () -> Unit, onDailyBoard: () -> Unit) 
                 is GameKind.Daily -> stringResource(R.string.daily_board) to onDailyBoard
                 is GameKind.MatchRound -> stringResource(R.string.back_to_match) to onExit
             }
-            SummaryScreen(ui.result!!, ui.values, primary = label, onPrimary = action, onHome = onExit)
+            val rival by vm.rival.collectAsStateWithLifecycle()
+            SummaryScreen(ui.result!!, ui.values, rival, primary = label, onPrimary = action, onHome = onExit)
             return@FeltBackground
         }
         Column(

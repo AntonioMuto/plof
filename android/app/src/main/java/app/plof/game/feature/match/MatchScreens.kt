@@ -27,7 +27,9 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -55,9 +57,16 @@ import app.plof.game.core.audio.Sfx
 import app.plof.game.core.network.BotDto
 import app.plof.game.core.network.CreateMatchIn
 import app.plof.game.core.network.MatchDto
+import app.plof.game.core.network.MatchRecap
+import app.plof.game.core.network.RoundResult
 import app.plof.game.core.network.PlofApi
 import app.plof.game.core.ui.ErrorRetry
+import app.plof.game.core.ui.FeltBackground
 import app.plof.game.core.ui.Loading
+import app.plof.game.core.ui.LocalLook
+import app.plof.game.core.ui.PlayerPortrait
+import app.plof.game.core.ui.Portrait
+import app.plof.game.core.ui.botPortrait
 import app.plof.game.core.ui.Panel
 import app.plof.game.core.ui.PlofButton
 import app.plof.game.core.ui.PlofScreen
@@ -67,6 +76,8 @@ import app.plof.game.core.ui.code
 import app.plof.game.core.ui.errorText
 import app.plof.game.core.ui.theme.Fredoka
 import app.plof.game.core.ui.theme.Plof
+import app.plof.game.feature.game.Rival
+import app.plof.game.feature.game.SummaryScreen
 import app.plof.game.feature.home.untilText
 import kotlinx.coroutines.launch
 
@@ -115,8 +126,12 @@ private fun MatchRow(m: MatchDto, onClick: () -> Unit) {
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(modeColor(m.mode)), contentAlignment = Alignment.Center) {
-            Icon(modeIcon(m.mode), null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Box(Modifier.size(46.dp)) {
+            OpponentPortrait(m, 44.dp)
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(modeColor(m.mode)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(modeIcon(m.mode), null, tint = Color.White, modifier = Modifier.size(13.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -137,6 +152,7 @@ private fun statusText(m: MatchDto): String = when {
     m.result == "draw" -> stringResource(R.string.result_draw)
     m.status == "expired" -> stringResource(R.string.status_expired)
     m.status == "declined" -> stringResource(R.string.status_declined)
+    m.status == "void" -> stringResource(R.string.status_void)
     m.invited -> stringResource(R.string.invited_you)
     m.opponent == null -> stringResource(R.string.searching)
     m.yourTurn -> stringResource(R.string.your_turn)
@@ -232,11 +248,12 @@ private fun BotPicker(api: PlofApi, lang: String, busy: Boolean, onPick: (String
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape).background(if (bot.unlocked) Color(0xFF3E7CB1) else Color.Black.copy(alpha = 0.3f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(if (bot.unlocked) Icons.Rounded.SmartToy else Icons.Rounded.Lock, null, tint = Color.White)
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        Portrait(botPortrait(bot.id), 64.dp, dim = !bot.unlocked)
+                        if (!bot.unlocked) Icon(
+                            Icons.Rounded.Lock, null, tint = Plof.Cream,
+                            modifier = Modifier.size(24.dp).clip(CircleShape).background(Plof.FeltDeep).padding(4.dp),
+                        )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -244,6 +261,10 @@ private fun BotPicker(api: PlofApi, lang: String, busy: Boolean, onPick: (String
                         Text(
                             if (bot.unlocked) stringResource(R.string.bot_level, bot.level) else stringResource(R.string.locked),
                             color = Plof.Gold, style = MaterialTheme.typography.labelMedium,
+                        )
+                        Text(
+                            stringResource(botBlurb(bot.id)), color = Plof.Cream.copy(alpha = if (bot.unlocked) 0.75f else 0.4f),
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     if (bot.wins + bot.losses > 0) {
@@ -308,7 +329,14 @@ private fun RubiesForm(busy: Boolean, onStart: (Long) -> Unit) {
 // ------------------------------------------------------------------ dettaglio
 
 @Composable
-fun MatchScreen(api: PlofApi, id: String, onBack: () -> Unit, onPlay: (matchId: String, round: Int, lang: String) -> Unit) {
+fun MatchScreen(
+    api: PlofApi,
+    id: String,
+    onBack: () -> Unit,
+    onRecap: (matchId: String, round: Int) -> Unit,
+    onPlay: (matchId: String, round: Int, lang: String) -> Unit,
+) {
+    var confirmCancel by remember { mutableStateOf(false) }
     var match by remember { mutableStateOf<MatchDto?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
@@ -323,6 +351,30 @@ fun MatchScreen(api: PlofApi, id: String, onBack: () -> Unit, onPlay: (matchId: 
         }.onFailure { error = it.code() }
     }
     val m = match
+    if (confirmCancel && m != null) {
+        AlertDialog(
+            onDismissRequest = { confirmCancel = false },
+            containerColor = Plof.FeltDark, titleContentColor = Plof.Cream, textContentColor = Plof.Cream.copy(alpha = 0.85f),
+            title = { Text(stringResource(if (m.opponent == null) R.string.cancel_search else R.string.cancel_invite)) },
+            text = {
+                Text(
+                    if (m.stake > 0) stringResource(R.string.cancel_confirm_stake, m.stake)
+                    else stringResource(R.string.cancel_confirm),
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    confirmCancel = false
+                    busy = true
+                    scope.launch {
+                        runCatching { api.cancelMatch(m.id) }.onSuccess { onBack() }.onFailure { error = it.code() }
+                        busy = false
+                    }
+                }) { Text(stringResource(R.string.cancel_yes), color = Plof.Ruby) }
+            },
+            dismissButton = { TextButton({ confirmCancel = false }) { Text(stringResource(R.string.cancel_no), color = Plof.Cream) } },
+        )
+    }
     PlofScreen(m?.opponent?.nickname ?: stringResource(R.string.my_matches), onBack) {
         when {
             error != null && m == null -> ErrorRetry(error) { attempt++ }
@@ -331,7 +383,15 @@ fun MatchScreen(api: PlofApi, id: String, onBack: () -> Unit, onPlay: (matchId: 
                 Scoreboard(m)
                 Spacer(Modifier.height(14.dp))
                 Panel(padding = 12.dp) {
-                    for (r in m.rounds) RoundLine(r.round, r.youPlayed, r.opponentPlayed, r.yourScore, r.opponentScore)
+                    for (r in m.rounds) {
+                        RoundLine(r.round, r.youPlayed, r.opponentPlayed, r.yourScore, r.opponentScore) { onRecap(m.id, r.round) }
+                    }
+                }
+                if (m.rounds.any { it.youPlayed && it.opponentPlayed }) {
+                    Text(
+                        stringResource(R.string.tap_round_hint), color = Plof.Cream.copy(alpha = 0.55f), style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
                 }
                 Spacer(Modifier.height(18.dp))
                 if (error != null) {
@@ -347,6 +407,21 @@ fun MatchScreen(api: PlofApi, id: String, onBack: () -> Unit, onPlay: (matchId: 
                             busy = true
                             scope.launch { runCatching { api.accept(m.id) }.onSuccess { match = it }.onFailure { error = it.code() }; busy = false }
                         }, enabled = !busy, modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                // ricerca dell'avversario (o invito) ancora aperta: si può annullare
+                if (m.status == "pending" && !m.invited) {
+                    Panel {
+                        Text(
+                            stringResource(if (m.opponent == null) R.string.searching_hint else R.string.invite_pending_hint),
+                            color = Plof.Cream.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        PlofButton(
+                            stringResource(if (m.opponent == null) R.string.cancel_search else R.string.cancel_invite),
+                            { confirmCancel = true }, color = Plof.FeltLight, edge = Plof.FeltDeep, enabled = !busy,
+                        )
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -368,9 +443,12 @@ fun MatchScreen(api: PlofApi, id: String, onBack: () -> Unit, onPlay: (matchId: 
 
 @Composable
 private fun Scoreboard(m: MatchDto) {
+    val look = LocalLook.current
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Portrait(m.you.avatarId ?: look.avatar, 64.dp, frame = look.frame)
+                Spacer(Modifier.height(6.dp))
                 Text(m.you.nickname, color = Plof.Cream, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.you), color = Plof.Gold, style = MaterialTheme.typography.labelMedium)
             }
@@ -379,6 +457,8 @@ private fun Scoreboard(m: MatchDto) {
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                OpponentPortrait(m, 64.dp)
+                Spacer(Modifier.height(6.dp))
                 Text(
                     m.opponent?.nickname ?: stringResource(R.string.searching), color = Plof.Cream,
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -401,8 +481,15 @@ private fun Scoreboard(m: MatchDto) {
 }
 
 @Composable
-private fun RoundLine(n: Int, youPlayed: Boolean, oppPlayed: Boolean, you: Int?, opp: Int?) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun RoundLine(n: Int, youPlayed: Boolean, oppPlayed: Boolean, you: Int?, opp: Int?, onOpen: () -> Unit) {
+    val sounds = LocalSounds.current
+    val both = youPlayed && oppPlayed
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = both) { sounds.play(Sfx.Tap); onOpen() }
+            .padding(vertical = 8.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ScoreCell(if (youPlayed) you else null, you != null && opp != null && you > opp, Modifier.weight(1f))
         Text(stringResource(R.string.round_n, n), color = Plof.Cream.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge)
         ScoreCell(if (oppPlayed) opp else null, you != null && opp != null && opp > you, Modifier.weight(1f))
@@ -419,6 +506,64 @@ private fun ScoreCell(score: Int?, best: Boolean, modifier: Modifier) {
                 best -> Plof.Valid
                 else -> Plof.Cream
             },
+        )
+    }
+}
+
+/** Ritratto dell'avversario: personaggio del bot, avatar del giocatore o "?" se si cerca ancora. */
+@Composable
+private fun OpponentPortrait(m: MatchDto, size: androidx.compose.ui.unit.Dp) {
+    val o = m.opponent
+    if (o == null) {
+        Box(Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+            Text("?", fontFamily = Fredoka, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.5f).sp, color = Plof.Cream.copy(alpha = 0.7f))
+        }
+    } else {
+        PlayerPortrait(o.avatarId, o.botId, size)
+    }
+}
+
+/** Una riga di presentazione per ogni personaggio del computer. */
+private fun botBlurb(id: String): Int = when (botPortrait(id)) {
+    "bot-granny" -> R.string.bot_granny
+    "bot-scientist" -> R.string.bot_scientist
+    "bot-chess" -> R.string.bot_chess
+    "bot-pirate" -> R.string.bot_pirate
+    "bot-professor" -> R.string.bot_professor
+    else -> R.string.bot_chick
+}
+
+// ------------------------------------------------------------------ resoconto di un round
+
+/** Un round già giocato da tutti e due: la griglia, le parole di entrambi, la migliore sfuggita. */
+@Composable
+fun RoundRecapScreen(api: PlofApi, matchId: String, round: Int, onBack: () -> Unit, onHome: () -> Unit) {
+    var recap by remember { mutableStateOf<MatchRecap?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = null
+        runCatching { api.recap(matchId, round) }.onSuccess { recap = it }.onFailure { error = it.code() }
+    }
+    val r = recap
+    if (r == null) {
+        PlofScreen(stringResource(R.string.round_n, round), onBack) {
+            if (error != null) ErrorRetry(error) { attempt++ } else Loading()
+        }
+        return
+    }
+    val me = r.you
+    val opp = r.opponent
+    FeltBackground {
+        SummaryScreen(
+            RoundResult(
+                score = me.score, words = me.words, possibleWords = me.possibleWords, possiblePoints = me.possiblePoints,
+                missed = me.missed.ifEmpty { listOfNotNull(me.bestMissed) }, grid = me.grid,
+            ),
+            values = emptyMap(),
+            rival = Rival.Ready(opp.player?.nickname ?: "", opp.player?.avatarId, opp.player?.botId, opp.score, opp.words, top = false, grid = opp.grid),
+            primary = stringResource(R.string.back_to_match), onPrimary = onBack, onHome = onHome,
+            title = stringResource(R.string.round_n, round),
         )
     }
 }

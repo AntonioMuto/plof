@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -53,7 +54,7 @@ import app.plof.game.core.ui.theme.Plof
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(api: PlofApi, settings: Settings, onBack: () -> Unit, onServerChanged: () -> Unit) {
+fun SettingsScreen(api: PlofApi, settings: Settings, onBack: () -> Unit, onServerChanged: () -> Unit, onUiLangChanged: () -> Unit) {
     val sounds = LocalSounds.current
     val scope = rememberCoroutineScope()
     var vibration by remember { mutableStateOf(settings.vibration) }
@@ -113,6 +114,23 @@ fun SettingsScreen(api: PlofApi, settings: Settings, onBack: () -> Unit, onServe
                     }
                 }, color = Plof.Gold, edge = Plof.GoldDark, textColor = Plof.Ink)
             }
+
+            SectionTitle(stringResource(R.string.app_lang))
+            Segmented(
+                listOf("" to stringResource(R.string.lang_system), "it" to stringResource(R.string.lang_it), "en" to stringResource(R.string.lang_en)),
+                settings.uiLang,
+                { l ->
+                    if (l != settings.uiLang) {
+                        // l'interfaccia cambia subito; il server la riceve al ritorno nella home
+                        settings.uiLang = l
+                        onUiLangChanged()
+                    }
+                },
+            )
+            Text(
+                stringResource(R.string.app_lang_hint), color = Plof.Cream.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
+            )
 
             SectionTitle(stringResource(R.string.game_lang))
             Segmented(

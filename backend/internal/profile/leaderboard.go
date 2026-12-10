@@ -26,6 +26,7 @@ type Board struct {
 	Rows       []Row  `json:"rows"`
 	Me         *Row   `json:"me,omitempty"`
 	NextOffset *int   `json:"next_offset,omitempty"`
+	Total      int    `json:"total"` // giocatori in classifica (con lo stesso filtro)
 }
 
 const pageSize = 50
@@ -43,6 +44,9 @@ func (s *Service) Leaderboard(ctx context.Context, viewer, lang, scope string, o
 	from := ` FROM ratings r JOIN users u ON u.id = r.user_id
 		WHERE r.lang = $1 AND u.deleted_at IS NULL AND NOT u.is_bot AND $2::uuid IS NOT NULL AND ` + cond
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT count(*)`+from, lang, viewer).Scan(&b.Total); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT u.id::text, u.nickname, u.avatar_id, r.rating, r.rating_dev`+from+`
 			ORDER BY r.rating DESC, u.id LIMIT `+strconv.Itoa(pageSize+1)+` OFFSET $3`, lang, viewer, offset)
 		if err != nil {

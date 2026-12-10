@@ -5,19 +5,34 @@ Kotlin + Jetpack Compose, Android 8.0+ (minSdk 26, targetSdk 36). Pacchetto `app
 
 ## Cosa c'è
 
-- **Home**: lettere P-L-O-F che cadono, profilo (iniziale, nickname, livello, rubini), bonus di
+- **Home**: lettere P-L-O-F che cadono, profilo (avatar, nickname, livello, rubini), bonus di
   accesso del giorno, scheda della sfida giornaliera (stato, chiusura, serie), le quattro modalità
   (contro il computer, partita veloce, sfida a un amico, sfida a rubini), le mie partite con il
-  numero di turni in attesa, classifiche, allenamento e lingua delle parole.
+  numero di turni in attesa, classifiche, negozio, profilo, allenamento e lingua delle parole.
+  Se la sfida di oggi è già giocata la scheda mostra la posizione ("1° su 12 giocatori · 85 punti").
 - **Sfida giornaliera**: stessa griglia per tutti, un tentativo; a fine round porta alla classifica.
 - **Partite 1v1** (`/v1/matches`): elenco attive/concluse; nuova partita con scelta del bot
   (quelli non ancora sbloccati sono chiusi), avversario casuale, amico per nickname o sfida a
-  rubini (posta 50-500, con le condizioni per giocare); schermata della partita con punteggio,
-  round per round, accetta/rifiuta, "Gioca il round N" e scadenza del turno.
-- **Classifiche**: di oggi (sfida giornaliera) e rating, per tutti o solo amici; la propria riga
-  resta visibile anche fuori dalla pagina.
+  rubini (posta 50-500, con le condizioni per giocare); schermata della partita con ritratti,
+  punteggio, round per round, accetta/rifiuta, "Gioca il round N" e scadenza del turno.
+  Finché nessun avversario è entrato (ricerca o invito non ancora accettato) la partita si può
+  annullare (`POST /v1/matches/{id}/cancel`): la posta in rubini torna indietro.
+  Toccando un round giocato da entrambi si apre il suo resoconto.
+- **Personaggi del computer**: sei ritratti disegnati in Compose (pulcino, nonna, scienziato,
+  scacchista, pirata, professore) con una frase di presentazione; quelli bloccati sono spenti.
+- **Classifiche**: di oggi (sfida giornaliera) e rating, per tutti o solo amici. In alto la
+  propria posizione ("3° su 48 giocatori", con la fascia di rating), poi righe con medaglia per i
+  primi tre, ritratto e punteggio.
+- **Negozio** (`/v1/shop`): vetrina della settimana con sconti e scadenza, categorie (avatar,
+  tessere, tavoli, scie, cadute, effetti, cornici), anteprima di ogni oggetto, acquisto in rubini e
+  "Usa"/"Togli". Gli oggetti equipaggiati si vedono davvero in partita: colore delle tessere e del
+  tavolo, scia del dito, modo in cui cadono le lettere, festa a ogni parola.
+- **Profilo**: avatar con cornice e titolo (si cambiano da qui), livello e XP, statistiche
+  (totali, italiano, inglese), rating, sfida giornaliera, collezione e obiettivi.
+  Gli avatar sono disegnati in Compose (`core/ui/Portraits.kt`), niente immagini esterne.
 - **Impostazioni**: volume di musica ed effetti (cursori, salvati sul telefono), vibrazione,
-  nickname, lingua delle parole, server (solo nelle build di prova), versione e crediti.
+  nickname, lingua dell'app (sistema, italiano, inglese: cambia subito e viene salvata anche sul
+  server), lingua delle parole, server (solo nelle build di prova), versione e crediti.
 - **Round** completo, giocato contro il server (`/v1/practice`, `/v1/daily/start`,
   `/v1/matches/{id}/rounds/{n}/start`, `/v1/plays/...`):
   - costruzione: tessera corrente con barra dei 3 secondi, anteprima, tocco su una colonna
@@ -27,9 +42,12 @@ Kotlin + Jetpack Compose, Android 8.0+ (minSdk 26, targetSdk 36). Pacchetto `app
   - unione: dito sulle tessere (8 direzioni, si torna indietro ripassando sulla penultima), scia
     luminosa, parola e punti in tempo reale; verde con coriandoli, giallo se già trovata, rosso con
     scossone se non valida; timer di 90 s e tasto Fine;
-  - riepilogo: punteggio che sale, parole trovate su quelle possibili, migliori parole sfuggite;
-    toccando una parola (trovata o sfuggita) la griglia mostra il suo percorso: lettere numerate
-    in ordine, le altre spente, e la pagina torna sulla griglia se serve.
+  - riepilogo: punteggio che sale, parole trovate su quelle possibili, prima le migliori parole
+    sfuggite e sotto quelle trovate, con un filtro tra le proprie e quelle dell'avversario (o del
+    primo della sfida giornaliera); le parole trovate da entrambi sono barrate perché non valgono.
+    Toccando una parola la griglia mostra il suo percorso: lettere numerate in ordine, le altre
+    spente; le parole dell'avversario si vedono sulla sua griglia (le stesse lettere cadono in un
+    altro ordine).
 - **Verdetto immediato**: l'elenco delle parole della lingua (`GET /v1/dict/{lang}`, ~1,7 MB
   compresso per l'italiano) si scarica dalla home e resta nei file dell'app; a ogni avvio si chiede
   solo se è cambiato (ETag). Una parola si giudica sul telefono con una ricerca binaria e si colora
@@ -145,6 +163,5 @@ Le icone adattive in `res/drawable` e `res/mipmap-anydpi-v26` sono generate da
 
 ## Prossimi passi
 
-- Resoconto animato del match, richieste di amicizia e lista amici
-- Negozio, inventario, profilo completo, obiettivi
+- Richieste di amicizia e lista amici
 - Notifiche push (FCM), accesso Google

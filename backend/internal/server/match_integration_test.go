@@ -128,6 +128,10 @@ func TestFriendMatchAPI(t *testing.T) {
 		len(you["grid"].([]any)) != game.Cells || opp["player"].(map[string]any)["nickname"] != "Bruno" {
 		t.Fatalf("resoconto del round 1: %v", rc)
 	}
+	// parole possibili e sfuggite: l'elenco c'è sempre (anche vuoto, se le ha trovate tutte)
+	if missed, ok := you["missed"].([]any); !ok || you["possible_words"].(float64) < float64(len(you["words"].([]any))+len(missed)) {
+		t.Fatalf("resoconto senza parole possibili o sfuggite: %v", you)
+	}
 	nCommon, nYou := len(rc["common"].([]any)), len(rc["only_you"].([]any))
 	if nCommon+nYou != len(you["words"].([]any)) {
 		t.Fatalf("parole in comune + solo mie != parole mie: %v", rc)

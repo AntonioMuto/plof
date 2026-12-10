@@ -54,15 +54,16 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/matches?status=active\|finished` | Prima i match in cui tocca a te |
 | GET | `/matches/{id}` | Round, punteggi visibili, turno, scadenza, esito |
 | POST | `/matches/{id}/accept` · `/decline` | Invito di un amico (giocare il proprio turno vale come accettazione) |
+| POST | `/matches/{id}/cancel` | Chi ha aperto la partita la annulla finché nessuno è entrato (ricerca o invito non accettato): stato `void`, posta restituita; poi `409 NOT_CANCELLABLE` |
 | POST | `/matches/{id}/rounds/{n}/start` | Avvia o riprende il round n; poi si gioca con `/plays/{id}/...` |
-| GET | `/matches/{id}/recap?round=n` | Resoconto affiancato: griglie, parole in comune / solo tue / solo sue, migliore sfuggita |
+| GET | `/matches/{id}/recap?round=n` | Resoconto affiancato: griglie, parole in comune / solo tue / solo sue, parole possibili e le 10 migliori sfuggite |
 | GET | `/me/wallet` | `{rubies, locked}` |
 | GET | `/me/wallet/history?cursor=` | Movimenti, 50 per pagina |
 | POST | `/rewards/login` | Bonus giornaliero (50), una volta al giorno UTC |
 | GET | `/bots?lang=` | Galleria dei personaggi: livello, frasi, animazione Rive, sbloccato, vittorie e sconfitte |
 | GET | `/daily?lang=` | Stato di oggi: giocata, in corso, punti, posizione, partecipanti, chiusura, serie, premi |
 | POST | `/daily/start` | `{lang}`: avvia o riprende il round di oggi (uno solo); poi `/plays/{id}/...` |
-| GET | `/daily/{day}/leaderboard?lang=&scope=all\|friends&offset=` | 50 righe per pagina più la propria riga; `{day}` è `AAAA-MM-GG` o `today` |
+| GET | `/daily/{day}/leaderboard?lang=&scope=all\|friends&offset=` | 50 righe per pagina più la propria riga e `total` (giocatori in classifica); `{day}` è `AAAA-MM-GG` o `today` |
 | GET | `/daily/{day}/recap/vs-top?lang=` | Tu contro il 1°: griglie e parole affiancate (solo dopo aver giocato) |
 | POST | `/daily/{day}/replay` | `{lang}`: rigioca un giorno passato come allenamento |
 | GET | `/shop/catalog` | Tutti gli oggetti: prezzo, sconto della settimana, in evidenza, posseduto, come si sblocca |
@@ -77,7 +78,7 @@ Errori sempre nel formato `{"code": "...", "message": "..."}`, con codici stabil
 | GET | `/users/{id}/profile` | Profilo pubblico (`me` per il proprio); se privato, a chi non è amico solo l'intestazione |
 | GET | `/users/{id}/head-to-head` | Bilancio con me e ultimo match (per la rivincita) |
 | GET | `/users/{id}/matches?limit=10` | Ultimi match conclusi |
-| GET | `/leaderboards/rating?lang=&scope=all\|friends&offset=` | Classifica per rating con la propria riga; nella generale solo rating non provvisori |
+| GET | `/leaderboards/rating?lang=&scope=all\|friends&offset=` | Classifica per rating con la propria riga e `total`; nella generale solo rating non provvisori |
 | POST · DELETE | `/me/devices` · `/me/devices/{token}` | Registra `{token, platform?}` il token FCM del telefono / lo toglie all'uscita |
 | GET · PATCH | `/me/notifications` | Preferenze: `turns`, `invites`, `results`, `daily`, `social` |
 | GET | `/me/progress` | Livello, esperienza (`xp`, `level_xp`, `next_xp`) e tutti gli obiettivi, con `unlocked_at` per quelli sbloccati |

@@ -38,6 +38,7 @@ type Board struct {
 	Rows       []Row     `json:"rows"`
 	Me         *Row      `json:"me,omitempty"` // la mia riga, anche se non è nella pagina
 	NextOffset *int      `json:"next_offset,omitempty"`
+	Total      int       `json:"total"` // giocatori in classifica (con lo stesso filtro)
 }
 
 const pageSize = 50
@@ -63,6 +64,10 @@ func (s *Service) Leaderboard(ctx context.Context, userID string, day time.Time,
 			filter = ` AND (e.user_id = $3 OR e.user_id IN (
 				SELECT friend_id FROM friends WHERE user_id = $3 AND status = 'accepted'
 				UNION SELECT user_id FROM friends WHERE friend_id = $3 AND status = 'accepted'))`
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM daily_entries e
+			WHERE e.day = $1 AND e.lang = $2 AND $3::uuid IS NOT NULL AND NOT e.flagged`+filter, day, lang, userID).Scan(&b.Total); err != nil {
+			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT e.user_id::text, u.nickname, u.avatar_id, e.score, e.longest_word, e.prize
 			FROM daily_entries e JOIN users u ON u.id = e.user_id

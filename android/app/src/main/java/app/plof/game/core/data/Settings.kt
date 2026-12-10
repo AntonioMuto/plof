@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.edit
 import app.plof.game.BuildConfig
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
 import java.security.SecureRandom
 
 /**
@@ -31,6 +34,18 @@ class Settings(context: Context) {
         get() = prefs.getFloat(KEY_MUSIC_VOL, if (prefs.getBoolean(KEY_MUSIC, true)) 0.6f else 0f)
         set(v) = prefs.edit { putFloat(KEY_MUSIC_VOL, v.coerceIn(0f, 1f)) }
 
+    /** Lingua dell'interfaccia: "it", "en" oppure "" per seguire quella del telefono. */
+    var uiLang: String
+        get() = prefs.getString(KEY_UI_LANG, "") ?: ""
+        set(v) = prefs.edit(commit = true) { putString(KEY_UI_LANG, v) }
+
+    /** Oggetti equipaggiati (slot → id), copia locale di quanto dice il server. */
+    var equipped: Map<String, String?>
+        get() = prefs.getString(KEY_EQUIPPED, null)?.let { text ->
+            runCatching { PlofJsonMap.decode(text) }.getOrNull()
+        } ?: emptyMap()
+        set(v) = prefs.edit { putString(KEY_EQUIPPED, PlofJsonMap.encode(v)) }
+
     var vibration: Boolean
         get() = prefs.getBoolean(KEY_VIBRATION, true)
         set(v) = prefs.edit { putBoolean(KEY_VIBRATION, v) }
@@ -56,7 +71,10 @@ class Settings(context: Context) {
 
     fun clearSession() = prefs.edit { remove(KEY_ACCESS); remove(KEY_REFRESH) }
 
-    private fun defaultLang() = if (java.util.Locale.getDefault().language == "it") "it" else "en"
+    private fun defaultLang() = when (uiLang) {
+        "it", "en" -> uiLang
+        else -> if (java.util.Locale.getDefault().language == "it") "it" else "en"
+    }
 
     companion object {
         private const val KEY_API = "api_url"
@@ -69,7 +87,20 @@ class Settings(context: Context) {
         private const val KEY_SFX_VOL = "sfx_volume"
         private const val KEY_MUSIC_VOL = "music_volume"
         private const val KEY_VIBRATION = "vibration"
+        private const val KEY_UI_LANG = "ui_lang"
+        private const val KEY_EQUIPPED = "equipped"
+
+        /** Lingua dell'interfaccia letta prima che l'app sia pronta (attachBaseContext). */
+        fun uiLang(context: Context): String =
+            context.getSharedPreferences("plof", Context.MODE_PRIVATE).getString(KEY_UI_LANG, "") ?: ""
     }
+}
+
+private object PlofJsonMap {
+    private val ser = MapSerializer(String.serializer(), String.serializer().nullable)
+
+    fun decode(text: String): Map<String, String?> = app.plof.game.core.network.PlofJson.decodeFromString(ser, text)
+    fun encode(map: Map<String, String?>): String = app.plof.game.core.network.PlofJson.encodeToString(ser, map)
 }
 
 val LocalSettings = staticCompositionLocalOf<Settings> { error("Settings non fornito") }

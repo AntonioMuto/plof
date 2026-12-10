@@ -69,6 +69,10 @@ class GameViewModel(
     private val _ui = MutableStateFlow(GameUi())
     val ui: StateFlow<GameUi> = _ui.asStateFlow()
 
+    // parole dell'avversario (match) o del primo in classifica (sfida del giorno), per il riepilogo
+    private val _rival = MutableStateFlow<Rival>(Rival.None)
+    val rival: StateFlow<Rival> = _rival.asStateFlow()
+
     private var playId = ""
     private var offset = 0L // ora del server − ora del telefono
     private var placing = false
@@ -92,6 +96,7 @@ class GameViewModel(
         placing = false
         unconfirmed = 0
         _ui.value = GameUi()
+        _rival.value = Rival.None
         viewModelScope.launch {
             runCatching {
                 when (kind) {
@@ -228,8 +233,44 @@ class GameViewModel(
         viewModelScope.launch {
             // prima arrivano le parole ancora in coda, poi la chiusura
             runCatching { sendLock.withLock { api.finish(playId) } }
-                .onSuccess { r -> _ui.update { it.copy(phase = Phase.Done, result = r, score = r.score) } }
+                .onSuccess { r ->
+                    _ui.update { it.copy(phase = Phase.Done, result = r, score = r.score) }
+                    loadRival()
+                }
                 .onFailure(::fail)
+        }
+    }
+
+    private fun loadRival() {
+        when (kind) {
+            is GameKind.Practice -> return
+            is GameKind.Daily -> {
+                _rival.value = Rival.Loading
+                viewModelScope.launch {
+                    _rival.value = runCatching { api.vsTop(lang) }.map { v ->
+                        if (v.same) Rival.YouAreFirst
+                        else Rival.Ready(v.top.nickname ?: "", v.top.avatarId, null, v.top.score, v.top.words, top = true, grid = v.top.grid)
+                    }.getOrElse { Rival.None }
+                }
+            }
+            is GameKind.MatchRound -> {
+                _rival.value = Rival.Loading
+                viewModelScope.launch {
+                    // contro il computer la risposta arriva subito dopo: si riprova un paio di volte
+                    repeat(3) { attempt ->
+                        val r = runCatching { api.recap(kind.matchId, kind.round) }
+                        r.onSuccess { rc ->
+                            val p = rc.opponent.player
+                            _rival.value = Rival.Ready(p?.nickname ?: "", p?.avatarId, p?.botId, rc.opponent.score, rc.opponent.words, top = false, grid = rc.opponent.grid)
+                            return@launch
+                        }
+                        val code = (r.exceptionOrNull() as? ApiException)?.code
+                        if (code != "RECAP_UNAVAILABLE") { _rival.value = Rival.None; return@launch }
+                        if (attempt < 2) delay(1500)
+                    }
+                    _rival.value = Rival.Waiting
+                }
+            }
         }
     }
 
